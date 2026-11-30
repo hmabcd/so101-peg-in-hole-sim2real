@@ -33,9 +33,18 @@ class ScriptedPolicy:
            pressing (Fz >= contact) with no depth progress after a CONTINUE
                                            -> WITHDRAW   (one step up: wiggle out of a jam)
            otherwise                       -> CONTINUE
-      3. outside the bore, Fz >= policy_contact_fz_n
-                                           -> REALIGN    (CoP-guided step towards the centre)
+      3. outside the bore, Fz >= policy_contact_fz_n:
+           right after a REALIGN           -> CONTINUE   (press straight down once: see below)
+           otherwise                       -> REALIGN    (step against the static CoP)
       4. otherwise                         -> CONTINUE
+
+    Why CONTINUE between REALIGNs (REVIEW_FIXES.md P0-3d): REALIGN may only trust the CoP
+    measured while the peg is not sliding sideways (friction biases it). A REALIGN step slides
+    the peg, so the next decision needs a fresh, still reading. The review suggested a HOLD
+    pause, but HOLD latches the *measured* tip: a blocked position servo told to stay where it
+    is stops pressing, Fz drops to ~0 and there is no CoP to read. Pressing straight down
+    (CONTINUE) gives still frames *with* force, and at the same time tests whether the
+    correction already let the peg drop in.
 
     The contact test is on force, not on stalled depth: a blocked peg on the real arm stops
     moving, but position-controlled servos keep "moving" the command, so force is the reliable
@@ -63,7 +72,7 @@ class ScriptedPolicy:
                       and progress < c.policy_stall_mm)
             action = WITHDRAW if jammed else CONTINUE
         elif state.fz_n >= c.policy_contact_fz_n:
-            action = REALIGN
+            action = CONTINUE if self.last_action == REALIGN else REALIGN
         else:
             action = CONTINUE
         self.last_action = action

@@ -15,6 +15,7 @@ from __future__ import annotations
 import json
 import threading
 import time
+from collections import deque
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Protocol
@@ -31,6 +32,18 @@ GRIPPER_CLOSED = 13.0               # LeRobot gripper units (0..100) when closed
 
 class SafetyError(RuntimeError):
     pass
+
+
+def decode_load(v) -> int:
+    """Feetech STS `Present_Load`: magnitude in bits 0-9 (0..1000 = 0..100 % of max torque), the
+    direction in bit 10. If LeRobot hands back the raw register, a load in the "negative"
+    direction reads 1024..2047 and would trip the load abort; decode it. Already-signed values
+    (LeRobot decoded it) pass through unchanged. Check on the real arm with
+    real/check_arm_registers.py (REVIEW_FIXES.md P1-4)."""
+    v = int(v)
+    if v >= 1 << 10:
+        return -(v & 0x3FF)
+    return v
 
 
 @dataclass
@@ -75,8 +88,10 @@ class LeRobotBackend:
 
     def connect(self):
         from lerobot.robots.so_follower import SO101Follower, SO101FollowerConfig
+        # disable_torque_on_disconnect=False: LeRobot would otherwise cut torque in disconnect()
+        # and drop the arm; Arm.park_and_release() decides when torque goes off.
         cfg = SO101FollowerConfig(port=self.port, id=self.robot_id, use_degrees=True,
-                                  max_relative_target=self.max_rel)
+                                  max_relative_target=self.max_rel, disable_torque_on_disconnect=False)
         self.robot = SO101Follower(cfg)
         self.robot.connect(calibrate=False)
         if not self.robot.is_calibrated:
@@ -88,9 +103,9 @@ class LeRobotBackend:
 
     def read_status(self) -> dict[str, np.ndarray]:
         bus = self.robot.bus
-        load = bus.sync_read("Present_Load", list(JOINTS))          # 0.1 % of max torque, signed
-        temp = bus.sync_read("Present_Temperature", list(JOINTS))   # deg C
-        return {"load_frac": np.array([load[j] for j in JOINTS], float) / 1000.0,
+        load = bus.sync_read("Present_Load", list(JOINTS), normalize=False)        # 0.1 % of max torque
+        temp = bus.sync_read("Present_Temperature", list(JOINTS), normalize=False) # deg C
+        return {"load_frac": np.array([decode_load(load[j]) for j in JOINTS], float) / 1000.0,
                 "temperature_c": np.array([temp[j] for j in JOINTS], float)}
 
     def write_positions(self, q: np.ndarray) -> None:
@@ -104,7 +119,7 @@ class LeRobotBackend:
 
     def close(self) -> None:
         if self.robot is not None:
-            self.robot.disconnect()                # disables torque (LeRobot default)
+            self.robot.disconnect()                # torque left as it is (see connect)
 
 
 # ----------------------------------------------------------------------------- mock backend
@@ -132,6 +147,7 @@ class MujocoBackend:
         self.lock = threading.Lock()
         self._kin_world = Kinematics(kin.cfg)          # separate MjData for MockWorld's thread
         self._q_actual = self.q.copy()
+        self.calls: list[tuple] = []                   # ("write", q) / ("torque", on, q) for tests
 
     def _update(self):
         now = time.monotonic()
@@ -178,6 +194,7 @@ class MujocoBackend:
         with self.lock:
             self._update()
             self.goal = np.asarray(q, float).copy()
+            self.calls.append(("write", self.goal.copy()))
 
     def set_gripper(self, value: float) -> None:
         pass
@@ -186,20 +203,24 @@ class MujocoBackend:
         with self.lock:
             self._update()
             self.torque = on
+            self.calls.append(("torque", on, self.q.copy()))
             if on:
                 self.goal = self.q.copy()
 
     def close(self) -> None:
-        self.set_torque(False)
+        pass                                           # like LeRobotBackend: torque untouched
 
 
 # ----------------------------------------------------------------------------- safe wrapper
 
 class Arm:
-    def __init__(self, backend: ArmBackend, kin: Kinematics, joint_map: JointMap | None = None):
+    def __init__(self, backend: ArmBackend, kin: Kinematics, joint_map: JointMap | None = None,
+                 confirm=input):
         self.backend, self.kin = backend, kin
         self.map = joint_map or JointMap.load()
+        self.confirm = confirm                     # asks the operator; replaced in tests
         cfg = kin.cfg
+        self.cfg = cfg
         self.lo, self.hi = kin.joint_limits_deg()
         self.max_step, self.max_speed, self.rate = cfg.max_step_deg, cfg.max_speed_deg_s, cfg.arm_rate_hz
         self.last_cmd: np.ndarray | None = None
@@ -212,13 +233,34 @@ class Arm:
         return self
 
     def __exit__(self, exc_type, exc, tb):
-        try:
-            if exc_type is not None:
-                self.hold()
-        finally:
-            self.backend.set_torque(False)
-            self.backend.close()
+        """Normal end, error and Ctrl-C all end the same way: park, then release.
+
+        Cutting torque where the arm happens to be would let gravity drop it onto the peg, the
+        hole block and the load cells. So: hold -> lift straight out of the hole -> move slowly
+        to `park_q_deg` (arm to the side of the rig, low, so a release drops it ~3 cm onto the
+        table) -> torque off -> disconnect. If parking fails, torque stays on until the operator,
+        holding the arm, confirms.
+        """
+        self.park_and_release()
         return False
+
+    def park_and_release(self) -> str:
+        try:
+            self.hold()
+            if self.tip_mm()[2] < self.cfg.approach_height_mm - 1.0:
+                self.lift_vertical(self.cfg.approach_height_mm, speed_deg_s=self.cfg.park_speed_deg_s)
+            self.move_to(np.asarray(self.cfg.park_q_deg, float), speed_deg_s=self.cfg.park_speed_deg_s)
+        except BaseException as e:                 # includes Ctrl-C during parking
+            print(f"\n停靠失败（{type(e).__name__}: {e}）。力矩仍然开着。")
+            try:
+                self.confirm("扶住机械臂后按回车关力矩；按 Ctrl-C 则保持力矩直接断开：")
+            except (KeyboardInterrupt, EOFError):
+                print("保持力矩，断开连接。舵机会停在当前位置。")
+                self.backend.close()
+                return "torque_kept"
+        self.backend.set_torque(False)
+        self.backend.close()
+        return "parked"
 
     # -- reading
     def read_q(self) -> np.ndarray:
@@ -250,24 +292,51 @@ class Arm:
         self.last_cmd = q
         return q
 
-    def move_to(self, q_goal, speed_deg_s: float | None = None, tol_deg: float = 0.5, timeout: float = 10.0):
-        """Blocking move at <= speed (and <= max_step per tick). Returns the measured joints."""
+    def move_to(self, q_goal, speed_deg_s: float | None = None, tol_deg: float | None = None,
+                timeout: float | None = None, settle_s: float = 0.3, still_deg: float = 0.2):
+        """Blocking move at <= speed (and <= max_step per tick). Returns the measured joints.
+
+        Done when the command has reached q_goal AND the measured joints have stayed within
+        `still_deg` of each other for `settle_s` AND are within `tol_deg` (cfg.move_tol_deg) of the
+        goal. A real arm under gravity settles a fraction of a degree to ~2 deg off the command,
+        so requiring an exact match would time out; measure that offset in bring-up step 5.
+        """
         q_goal = self.check(q_goal)
+        tol = self.cfg.move_tol_deg if tol_deg is None else tol_deg
         speed = min(speed_deg_s or self.max_speed, self.max_speed)
         step = min(speed / self.rate, self.max_step)
-        t_end = time.monotonic() + timeout
         base = self.last_cmd if self.last_cmd is not None else self.read_q()
+        if timeout is None:
+            timeout = float(np.max(np.abs(q_goal - base))) / speed + 5.0
+        t_end = time.monotonic() + timeout
+        window: deque[tuple[float, np.ndarray]] = deque()
         while True:
-            delta = q_goal - base
-            base = base + np.clip(delta, -step, step)
+            base = base + np.clip(q_goal - base, -step, step)
             self.backend.write_positions(self.map.to_real(base))
             self.last_cmd = base
             time.sleep(1.0 / self.rate)
-            q = self.read_q()
-            if np.all(np.abs(q_goal - q) < tol_deg) and np.allclose(base, q_goal):
-                return q
-            if time.monotonic() > t_end:
+            now, q = time.monotonic(), self.read_q()
+            if np.allclose(base, q_goal):
+                window.append((now, q))
+                while now - window[0][0] > settle_s:
+                    window.popleft()
+                qs = np.array([w[1] for w in window])
+                settled = (now - window[0][0] >= settle_s - 1.5 / self.rate
+                           and np.all(qs.max(0) - qs.min(0) < still_deg))
+                if settled and np.all(np.abs(q_goal - q) < tol):
+                    return q
+            if now > t_end:
                 raise SafetyError(f"move_to timed out; error {np.round(q_goal - q, 2)} deg")
+
+    def lift_vertical(self, z_mm: float, step_mm: float = 2.0, speed_deg_s: float | None = None):
+        """Raise the peg tip straight up to height z_mm (task frame) in small IK steps, so it
+        leaves the bore along its axis instead of along a joint-space arc."""
+        q = self.read_q()
+        tip = self.kin.fk(q)
+        for z in np.append(np.arange(tip[2] + step_mm, z_mm, step_mm), z_mm):
+            q = self.kin.ik([tip[0], tip[1], z], q)
+            self.move_to(q, speed_deg_s=speed_deg_s, settle_s=0.0)
+        return self.move_to(q, speed_deg_s=speed_deg_s)
 
     def hold(self):
         """Command the measured position (stop where we are)."""

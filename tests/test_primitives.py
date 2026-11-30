@@ -8,9 +8,11 @@ from common.primitives import CONTINUE, HOLD, REALIGN, WITHDRAW, ControlState, P
 NAN = (float("nan"), float("nan"))
 
 
-def _state(tip, commanded=None, fz=0.0, cop=NAN):
+def _state(tip, commanded=None, fz=0.0, cop=NAN, cop_static=None):
+    """cop_static defaults to cop: a peg pressed straight down is not sliding."""
     tip = np.asarray(tip, float)
-    return ControlState(tip, tip.copy() if commanded is None else np.asarray(commanded, float), fz, cop)
+    return ControlState(tip, tip.copy() if commanded is None else np.asarray(commanded, float), fz, cop,
+                        cop if cop_static is None else cop_static)
 
 
 @pytest.fixture
@@ -50,6 +52,18 @@ def test_realign_moves_against_cop(prim):
     assert np.allclose(out, [1.0 - c.realign_step_mm, 0.0, 0.5], atol=1e-6)
     out = prim.target(REALIGN, _state([0.0, 0.0, 0.5], fz=2.0, cop=(-3.0, 4.0)))
     assert np.allclose(out[:2], np.array([3.0, -4.0]) / 5.0 * c.realign_step_mm, atol=1e-6)
+
+
+def test_realign_uses_static_cop_direction_only(prim):
+    """While sliding, friction can flip the instantaneous CoP; REALIGN must follow the static one,
+    and only its direction (on the chamfer it is ~44 mm too far out)."""
+    c = prim.cfg
+    out = prim.target(REALIGN, _state([1.0, 0.0, 0.5], fz=2.0, cop=(-4.0, 0.0), cop_static=(57.0, 0.0)))
+    assert np.allclose(out, [1.0 - c.realign_step_mm, 0.0, 0.5], atol=1e-6)
+    prim.reset()
+    out = prim.target(REALIGN, _state([0.0, 0.0, 0.5], fz=2.0, cop=(6.0, 0.0), cop_static=NAN))
+    assert np.linalg.norm(out[:2]) <= c.spiral_max_radius_mm + 1e-9    # no static CoP -> spiral
+    assert not np.allclose(out[:2], [-c.realign_step_mm, 0.0])         # did not trust the sliding CoP
 
 
 def test_realign_spirals_without_force(prim):

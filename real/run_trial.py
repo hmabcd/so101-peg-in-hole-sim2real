@@ -32,7 +32,7 @@ sys.path.insert(0, str(ROOT))
 from common.config import Config  # noqa: E402
 from common.kinematics import JOINTS, IKError, Kinematics  # noqa: E402
 from common.observations import ACTIONS, FrameInput, ObservationBuilder  # noqa: E402
-from common.primitives import ControlState, Primitives  # noqa: E402
+from common.primitives import REALIGN, ControlState, Primitives  # noqa: E402
 from real.arm import Arm, SafetyError  # noqa: E402
 
 HOLES = {"D24": 24.0, "D22": 22.0, "D21": 21.0, "D20.5": 20.5}
@@ -77,7 +77,8 @@ def lift_to(rig: Rig, xy, cfg: Config, speed=20.0):
 
 
 def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
-              start_offset_mm=(0.0, 0.0), mode: str = "history") -> dict:
+              start_offset_mm=(0.0, 0.0), mode: str = "history", verify_depth: bool = False,
+              ask=input) -> dict:
     kin, arm, sensor = rig.kin, rig.arm, rig.sensor
     lift_to(rig, start_offset_mm, cfg)
     sensor.tare()
@@ -93,21 +94,32 @@ def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
     counts: Counter = Counter()
     result, max_fz = "timeout", 0.0
     dt = 1.0 / cfg.obs_hz
+    static_cops: list[tuple[float, float]] = []     # CoP while the peg is not moving sideways
+    prev_tip = None
+    cycle_ms: list[float] = []
+    nan2 = (np.nan, np.nan)
     t0 = time.monotonic()
     rows = []
     tick = 0
     while True:
-        t = time.monotonic() - t0
+        t_tick = time.monotonic()
+        t = t_tick - t0
         q = arm.read_q()
         tip = kin.fk(q)
         s = sensor.latest()
         status = arm.read_status()
-        fz = s.fz if s is not None else 0.0
-        cop_mm = (s.cop[0] * 1e3, s.cop[1] * 1e3) if s is not None else (np.nan, np.nan)
-        max_fz = max(max_fz, fz)
+        fresh = s is not None and time.monotonic() - s.t <= cfg.max_force_age_s
+        fz = s.fz if fresh else np.nan
+        cop_mm = (s.cop[0] * 1e3, s.cop[1] * 1e3) if fresh else nan2
+        if fresh:
+            max_fz = max(max_fz, fz)
+        lateral_speed = 0.0 if prev_tip is None else float(np.hypot(*(tip[:2] - prev_tip[:2]))) * cfg.obs_hz
+        prev_tip = tip
 
-        # -- safety first
-        if fz > cfg.fz_abort_n:
+        # -- safety first; stale force data first of all (a stuck sensor must not read as 0 N)
+        if not fresh:
+            result = "abort_sensor_stale"
+        elif fz > cfg.fz_abort_n:
             result = "abort_force"
         elif np.any(np.abs(status["load_frac"]) > cfg.load_abort_frac):
             result = "abort_load"
@@ -120,11 +132,21 @@ def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
         else:
             result = None
 
-        builder.add(FrameInput(fz, cop_mm, tip, status["load_frac"], last_action,
+        # CoP for REALIGN: only frames in which the peg is not sliding sideways (friction while
+        # sliding biases the CoP by mu * h and can flip its sign; docs in common/primitives.py)
+        if result is None:
+            if lateral_speed > cfg.static_speed_mm_s or last_action == REALIGN:
+                static_cops.clear()
+            elif fz >= cfg.realign_min_fz_n and np.all(np.isfinite(cop_mm)):
+                static_cops.append(cop_mm)
+                del static_cops[:-cfg.history_frames]
+        cop_static = tuple(np.mean(static_cops, axis=0)) if static_cops else nan2
+
+        builder.add(FrameInput(fz if fresh else 0.0, cop_mm, tip, status["load_frac"], last_action,
                                max(0.0, 1 - t / cfg.trial_timeout_s)))
         action_name = ""
         if result is None and tick % cfg.frames_per_decision == 0:
-            state = ControlState(tip, commanded, fz, cop_mm)
+            state = ControlState(tip, commanded, fz, cop_mm, cop_static)
             action = int(policy.act(builder.observation(), state))
             target = np.asarray(prim.target(action, state), float)
             try:
@@ -136,7 +158,8 @@ def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
             counts[action_name] += 1
 
         rows.append([round(t, 4), *np.round(q, 3), *np.round(tip, 3), round(fz, 4),
-                     *np.round(cop_mm, 3), *(np.round(s.forces, 4) if s is not None else [np.nan] * 4),
+                     *np.round(cop_mm, 3), *np.round(cop_static, 3),
+                     *(np.round(s.forces, 4) if s is not None else [np.nan] * 4),
                      *np.round(status["load_frac"], 4), action_name, *np.round(commanded, 3)])
         if result is not None:
             break
@@ -145,23 +168,41 @@ def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
         except SafetyError as e:
             result = f"abort_safety: {e}"
             break
+        cycle_ms.append((time.monotonic() - t_tick) * 1e3)
         tick += 1
         time.sleep(max(0.0, t0 + tick * dt - time.monotonic()))
 
     arm.hold()
     elapsed = time.monotonic() - t0
+    fk_depth = float(-kin.fk(arm.read_q())[2])
+    measured_depth = None
+    if verify_depth and result == "success":
+        # peg still in the hole: check the FK depth against a caliper (REVIEW_FIXES.md P1-6)
+        reply = ask(f"插到底了（正运动学深度 {fk_depth:.1f} mm）。用卡尺量实际插入深度（mm），直接回车跳过：")
+        try:
+            measured_depth = float(reply)
+        except (TypeError, ValueError):
+            measured_depth = None
     try:
-        lift_to(rig, kin.fk(arm.read_q())[:2], cfg)   # straight up, out of the hole
+        arm.lift_vertical(cfg.approach_height_mm)      # straight up along the peg axis
     except (IKError, SafetyError) as e:
         result += f" (lift failed: {e})"
     header = (["t", *[f"q_{j}" for j in JOINTS], "tip_x", "tip_y", "tip_z", "fz", "cop_x", "cop_y",
-               "f0", "f1", "f2", "f3", *[f"load_{j}" for j in JOINTS], "action", "cmd_x", "cmd_y", "cmd_z"])
+               "cop_static_x", "cop_static_y", "f0", "f1", "f2", "f3", *[f"load_{j}" for j in JOINTS],
+               "action", "cmd_x", "cmd_y", "cmd_z"])
     with open(log_path, "w", newline="") as f:
         w = csv.writer(f)
         w.writerow(header)
         w.writerows(rows)
+    cyc = np.array(cycle_ms) if cycle_ms else np.zeros(1)
+    if cyc.mean() > 0.8 * dt * 1e3:
+        print(f"WARNING: mean control cycle {cyc.mean():.1f} ms is close to the {dt * 1e3:.0f} ms budget")
     return dict(result=result, time_s=round(elapsed, 2), decisions=sum(counts.values()),
-                max_fz_n=round(max_fz, 3), **{a: counts.get(a, 0) for a in ACTIONS})
+                max_fz_n=round(max_fz, 3), **{a: counts.get(a, 0) for a in ACTIONS},
+                cycle_mean_ms=round(float(cyc.mean()), 2), cycle_max_ms=round(float(cyc.max()), 2),
+                cycles_over_budget=int((cyc > dt * 1e3).sum()),
+                fk_depth_mm=round(fk_depth, 2), measured_depth_mm=measured_depth,
+                frames_dropped=sensor.dropped, crc_errors=sensor.parser.crc_errors)
 
 
 def main(argv=None):
@@ -178,6 +219,8 @@ def main(argv=None):
     ap.add_argument("--arm-port", default="/dev/so101_arm")
     ap.add_argument("--loadcell-port", default="/dev/loadcell")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--verify-depth", type=int, default=0, metavar="N",
+                    help="for the first N successes, pause and ask for the caliper-measured depth")
     ap.add_argument("--out", default=str(ROOT / "runs"))
     args = ap.parse_args(argv)
 
@@ -203,7 +246,8 @@ def main(argv=None):
             for i in range(args.trials):
                 ang, rad = rng.uniform(0, 2 * np.pi), args.start_offset_mm * np.sqrt(rng.uniform())
                 offset = (rad * np.cos(ang), rad * np.sin(ang))
-                r = run_trial(rig, policy, prim, cfg, out / f"trial_{i:03d}.csv", offset, args.mode)
+                r = run_trial(rig, policy, prim, cfg, out / f"trial_{i:03d}.csv", offset, args.mode,
+                              verify_depth=i < args.verify_depth)
                 r = dict(trial=i, start_x=round(offset[0], 2), start_y=round(offset[1], 2), **r)
                 summary.append(r)
                 print(r, flush=True)

@@ -54,8 +54,29 @@ def cells_from_load(fz: float, x: float, y: float, points: np.ndarray) -> np.nda
     Three equations (sum, two moments) for four unknowns: the minimum-norm solution is the
     physical one for a rigid plate on four equally stiff supports. Used by the mock and the sim.
     """
+    return cells_from_wrench(fz, x, y, 0.0, 0.0, 0.0, points)
+
+
+def cells_from_wrench(fz: float, x: float, y: float, fx: float, fy: float, h: float,
+                      points: np.ndarray) -> np.ndarray:
+    """Forces on the four bars for a contact force applied at (x, y) and height h (m) above the
+    plane of the load cells. The peg pushes ON the block with (fx, fy, -fz): fz > 0 is downward.
+
+    The bars only measure vertical force, so a horizontal force acts on them through its moment.
+    Moment balance about the y axis through the origin of the cell plane, with upward bar
+    reactions N_i at (x_i, y_i, 0):
+        applied force at r = (x, y, h):    M_y = r_z F_x - r_x F_z = h fx - x (-fz) = h fx + x fz
+        reactions:                         M_y = sum(0 * 0 - x_i N_i) = -sum(x_i N_i)
+        equilibrium (sum = 0)          =>  sum(x_i N_i) = x fz + h fx
+    and likewise about x: sum(y_i N_i) = y fz + h fy; sum(N_i) = fz. So the measured centre of
+    pressure is
+        CoP = (x, y) + h (fx, fy) / fz,
+    i.e. a horizontal force shifts it by h * (horizontal / vertical). On a 45 deg chamfer that is
+    a shift of about h (~44 mm here) outward; friction mu*fz while sliding shifts it by mu*h along
+    the motion. Minimum-norm split over the four bars as in cells_from_load.
+    """
     A = np.vstack([np.ones(len(points)), points[:, 0], points[:, 1]])
-    return np.linalg.pinv(A) @ np.array([fz, fz * x, fz * y])
+    return np.linalg.pinv(A) @ np.array([fz, x * fz + h * fx, y * fz + h * fy])
 
 
 # ----------------------------------------------------------------------------- samples
@@ -86,9 +107,11 @@ class ForceSample:
 
     @property
     def skew_ms(self) -> float:
-        """Spread of the four cells' sample times within this frame."""
+        """Spread of the four cells' sample times within this frame. micros() wraps every
+        ~71.6 min, so differences are taken modulo 2^32 (as signed 32-bit) relative to cell 0."""
         t = np.array(self.t_us, dtype=np.int64)
-        return float((t.max() - t.min()) / 1e3)
+        d = (t - t[0] + 2**31) % 2**32 - 2**31
+        return float((d.max() - d.min()) / 1e3)
 
 
 # ----------------------------------------------------------------------------- reader
@@ -234,15 +257,22 @@ class MockLoadCellDevice:
         self._fresh = np.zeros(NUM_CELLS, bool)
         self._last_raw = np.zeros(NUM_CELLS, dtype=np.int64)
         self._last_t = np.zeros(NUM_CELLS)
+        self.paused = False             # True: the "device" stops converting (a dead HX711 / hung MCU)
 
     # -- simulated conversions
     def _sample(self, i: int, t: float) -> int:
-        fz, x, y = self.load_fn(t - self.t0)
-        f = cells_from_load(fz, x, y, self.points)[i]
+        load = self.load_fn(t - self.t0)
+        if len(load) == 6:              # (fz, x, y, fx, fy, h): includes horizontal contact force
+            f = cells_from_wrench(*load, self.points)[i]
+        else:
+            f = cells_from_load(*load, self.points)[i]
         return int(round(self.off[i] + self.k[i] * f + self.rng.normal(0, self.noise)))
 
     def _advance(self):
         now = self.clock()
+        if self.paused:
+            self.next_t = np.maximum(self.next_t, now)
+            return
         while True:
             i = int(np.argmin(self.next_t))
             t = self.next_t[i]

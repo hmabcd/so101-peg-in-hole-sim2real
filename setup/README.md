@@ -69,8 +69,11 @@ python -m pytest                                    # 单元测试 + mock 端到
 MUJOCO_GL=egl python real/run_trial.py --backend mock --policy scripted --trials 3 --start-offset-mm 1.5
 ```
 
-第二条要等 `common/primitives.py` 和 `common/policies.py` 的 `ScriptedPolicy` 写好才能跑。
 
-## 7. ROS 2
+## 7. 停靠姿态
+
+每次程序结束（包括出错和 Ctrl-C），机械臂会先抬出孔，再慢慢转到 −y 一侧伸出约 35 cm 的低姿势，然后才关力矩，关掉后最多落下约 3 cm。**这一侧要留空**。停靠失败时力矩不会关，终端会提示扶住机械臂再按回车。停靠姿态在 `common/config.py` 的 `park_q_deg`，到货后第 4 步核对。
+
+## 8. ROS 2
 
 本机装的是 ROS 2 Lyrical。先把纯 Python 流程跑通，再把力传感、机械臂、实验脚本包成 ROS 2 节点。

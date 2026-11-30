@@ -8,6 +8,7 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 | `docs/feasibility.md` | P1 可行性：够不够得着、姿态、力矩、回差 | 完成；已定：**机械臂装在 80 mm 垫高块上，孔中心在 (180, 0) mm** |
 | `sim/feasibility/` | P1 脚本 | |
 | `SOFTWARE_PREP.md` | 到货前要写的软件、到货后的上手流程；第五节是已定的决定 | |
+| `REVIEW_FIXES.md` | 对 `ea4420f` 的代码审查和处理记录 | 已处理 |
 | `firmware/loadcell_esp32/` | A：ESP32-S3 读 4 路 HX711，二进制帧 + CRC，去皮/标定存 NVS | 完成，`pio run` 编译通过 |
 | `real/forcesense.py` | B：读串口 → 4 路力 → Fz 和压力中心；带和固件行为一致的 mock | 完成，有测试 |
 | `real/arm.py`、`real/mock_world.py` | C：SO-101 接口（LeRobot 0.7.0）、关节映射、安全限制；MuJoCo mock 和轴孔接触 mock | 完成，有测试 |
@@ -15,7 +16,7 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 | `real/run_trial.py` | E：实验脚本：20 Hz 循环、4 Hz 决策、6 N 中止、每次试验一份 CSV | 完成，mock 上端到端测试通过 |
 | `sim/env_insert.py` | F：P2 训练环境 | 只有接口和实现计划 |
 | `setup/`、`config/` | G：`lerobot` 环境、udev 规则、串口权限；默认配置和关节映射表 | 完成 |
-| `tests/` | 不需要硬件的测试：`python -m pytest` | 28 个全部通过 |
+| `tests/` | 不需要硬件的测试：`python -m pytest`（约 100 s） | 39 个全部通过 |
 | `third_party/SO-ARM100/` | 官方仓库的稀疏克隆（commit `141aea7`），只取了 SO-101 的仿真模型和 STL | |
 
 ## 克隆
@@ -62,9 +63,10 @@ MUJOCO_GL=egl python sim/feasibility/so101_feasibility.py --scan --riser 80   # 
 | 顺序 | 文件 | 要能讲清楚的问题 |
 |---|---|---|
 | 1 | `common/kinematics.py` 的 `ik_analytic` | 为什么腕部旋转是自由参数；为什么"工具竖直"等价于 wrist_flex = 90° − lift − elbow；平面两连杆为什么用复数写；肘部两个解怎么选 |
-| 2 | `common/primitives.py` | CONTINUE 为什么从指令位置往下走而不是从实测位置；位置控制下"指令压进表面"怎么变成力；REALIGN 为什么朝压力中心的反方向走；什么时候 REALIGN 不可行 |
+| 2 | `common/primitives.py` | CONTINUE 为什么从指令位置往下走而不是从实测位置；位置控制下"指令压进表面"怎么变成力；REALIGN 为什么朝压力中心的反方向走、为什么只用**静止时**压力中心的**方向**（侧向力 × 44 mm 力臂会让它偏，见 `real/forcesense.cells_from_wrench`）；什么时候 REALIGN 不可行 |
 | 3 | `common/policies.py` 的 `ScriptedPolicy` | 和 ME5418 规则的区别（先抬起再搜索 → 轻接触时搜索），以及为什么判断接触用力而不用"深度没有进展" |
-| 4 | `real/arm.py` 的 `MujocoBackend` 和 `real/mock_world.py` | mock 怎么模拟"位置伺服碰到障碍"：实际位置停在表面，指令继续往下，差值变成力 |
+| 4 | `real/arm.py` 的 `MujocoBackend` 和 `real/mock_world.py` | mock 怎么模拟"位置伺服碰到障碍"：实际位置停在表面，指令继续往下，差值变成力；倒角和摩擦怎么产生侧向力 |
+| 5 | `real/arm.py` 的 `Arm.park_and_release` | 为什么不能直接关力矩；停靠姿态为什么选在侧面而不是重力力矩最小的竖直姿态 |
 
 在 mock 上跑脚本基线（孔实际偏了 4.5 mm，控制器不知道）：
 

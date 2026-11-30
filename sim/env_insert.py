@@ -12,10 +12,14 @@ Plan for the physics (each item replaces a mock in real/):
   1. Scene: sim/feasibility build_model() plus collision geometry. Peg: cylinder with a tip
      chamfer, welded to the gripper at peg_tip_in_gripper. Hole: the bore as a ring of N
      boxes (MuJoCo collides convex pieces only), the chamfer as N tilted boxes, a floor.
-  2. Load cells: weld the rig to the world through a site with force + torque sensors; turn
-     the measured Fz, Mx, My into the four bar forces with real.forcesense.cells_from_load
-     (exact for a rigid plate on four equal supports), add HX711 noise, and sample each cell
-     on its own 80 Hz clock with random phase, holding the last value (as the firmware does).
+  2. Load cells: weld the rig to the world through a site with force + torque sensors. Put that
+     site IN THE PLANE OF THE LOAD CELLS (height cell_top, on the hole axis), not at the hole
+     mouth: the cells feel horizontal contact forces through their moment about that plane
+     (CoP shift = h * F_h / Fz, h ~ 44 mm; REVIEW_FIXES.md P0-3). From the full force and torque
+     at that site, solve the four bar forces (sum = Fz, moments = Mx, My; minimum-norm, as in
+     real.forcesense.cells_from_wrench), add HX711 noise, and sample each cell on its own 80 Hz
+     clock with random phase, holding the last value (as the firmware does). Compute
+     ControlState.cop_static_mm exactly as real/run_trial.py does.
   3. Actuators: position servos with forcerange +-1.35 N m (5 V stall, not the 3.35 N m in
      the official MJCF), the official kp/kv, and +-0.5 deg backlash per joint (the official
      `backlash` joint class). Servo load = actuator force / 1.35 N m.

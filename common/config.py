@@ -57,6 +57,10 @@ class Config:
 
     # sensing and safety
     contact_fz_n: float = 0.5
+    max_force_age_s: float = 0.1            # newest load-cell frame older than this -> abort
+    static_speed_mm_s: float = 0.5          # lateral tip speed below this counts as not sliding
+    force_lever_mm: float = 44.0            # load-cell plane (cell_top 21.7) to hole mouth (65.7); check in step 6
+    mock_friction_mu: float = 0.4           # mock only: PLA on PLA while sliding
     fz_abort_n: float = 6.0                 # SOFTWARE_PREP.md §5
     load_abort_frac: float = 0.6            # servo Present_Load as a fraction of max torque
     temp_abort_c: float = 60.0
@@ -67,6 +71,13 @@ class Config:
     max_step_deg: float = 2.0               # per command
     max_speed_deg_s: float = 30.0
     arm_rate_hz: float = 50.0
+    move_tol_deg: float = 1.0               # steady-state error allowed by move_to; measure in step 5
+    park_speed_deg_s: float = 15.0
+    # Parking pose before torque-off (sim-frame degrees). Found in MuJoCo: pan 90 deg to the -y side
+    # (away from the rig), arm low and stretched; lowest point 34 mm above the table, gravity torque
+    # <= 0.56 N m, joint path from above the hole collision-free. Keep that side clear (~35 cm).
+    # Re-check on the real arm in bring-up step 4.
+    park_q_deg: tuple[float, float, float, float, float] = (90.0, 60.0, 35.0, -80.0, 0.0)
 
     extra: dict = field(default_factory=dict)
 

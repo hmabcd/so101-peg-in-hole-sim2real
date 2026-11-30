@@ -50,3 +50,10 @@ def test_mock_device_end_to_end():
         assert s.dropped == 0
     finally:
         s.close()
+
+
+def test_skew_survives_micros_wraparound():
+    from real.forcesense import ForceSample
+    t = (2**32 - 1000, 500, 2**32 - 100, 2000)          # cells sampled across the 32-bit wrap
+    s = ForceSample(0.0, 0, t, (0, 0, 0, 0), np.zeros(4), 0.0, (np.nan, np.nan))
+    assert np.isclose(s.skew_ms, 3.0)

@@ -18,14 +18,22 @@ trained in simulation means the same thing on the real arm.
   REALIGN   lateral correction, only while the peg is not yet in the bore (tip z >= -chamfer,
             i.e. on the chamfer or above the mouth); in the bore it is infeasible and acts as
             HOLD, because dragging a peg sideways inside the bore only jams it.
-            - In contact (Fz >= realign_min_fz_n, CoP valid): step realign_step_mm OPPOSITE to
-              the centre of pressure. The CoP is where the plate is being pushed, i.e. on the
-              rim on the side towards which the peg is offset, so the hole centre is the other
-              way. This is the decided rule (SOFTWARE_PREP.md §5) and replaces ME5418's spiral,
-              which needed a position estimate the real rig does not have.
-            - Not in contact (no direction information): next point of a spiral around the
-              point where this REALIGN run started. The spiral index keeps growing over the
-              trial, so repeated searches widen (up to spiral_max_radius_mm).
+            - With a usable *static* centre of pressure (state.cop_static_mm finite and
+              Fz >= realign_min_fz_n): step realign_step_mm OPPOSITE to its DIRECTION. The CoP is
+              where the plate is being pushed, i.e. on the rim on the side towards which the peg
+              is offset, so the hole centre is the other way. This is the decided rule
+              (SOFTWARE_PREP.md §5) and replaces ME5418's spiral, which needed a position
+              estimate the real rig does not have.
+              Why only the direction, and only the static CoP (REVIEW_FIXES.md P0-3): the load
+              cells are h ~ 44 mm below the hole mouth, so a horizontal contact force F_h moves
+              the measured CoP by h * F_h / Fz. On the 45 deg chamfer that adds ~h *outward* -
+              right direction, useless size. While the peg slides, friction adds mu * h ~ 13-18 mm
+              *along the motion*, which can cancel or flip the true offset and make REALIGN swing
+              back and forth. The caller therefore averages the CoP only over frames in which
+              the peg is not moving sideways (see real/run_trial.py).
+            - Otherwise (no contact, or no static frames since the last sideways move): next
+              point of a spiral around the point where this REALIGN run started. The spiral index
+              keeps growing over the trial, so repeated searches widen (up to spiral_max_radius_mm).
             z is kept at the commanded height.
   Always    the lateral target is clipped to workspace_radius_mm around the nominal hole axis.
 """
@@ -47,6 +55,9 @@ class ControlState:
     commanded_mm: np.ndarray        # last commanded tip target, task frame
     fz_n: float                     # total vertical force
     cop_mm: tuple[float, float]     # centre of pressure, rig frame; nan when unloaded
+    cop_static_mm: tuple[float, float] = (float("nan"), float("nan"))
+    # mean CoP over the latest frames in which the peg was NOT sliding sideways (and was in
+    # contact); nan if there are none. Computed by the caller (real/run_trial.py, the sim env).
 
 
 class Primitives:
@@ -78,10 +89,11 @@ class Primitives:
         return self.hold_latch.copy()
 
     def _cop_direction(self, state: ControlState) -> np.ndarray | None:
-        """Unit vector from the hole axis to the CoP, or None if it carries no direction."""
-        if state.fz_n < self.cfg.realign_min_fz_n:
+        """Unit vector from the hole axis to the static CoP, or None if it carries no direction.
+        The instantaneous state.cop_mm is deliberately not used (friction bias, see above)."""
+        if not state.fz_n >= self.cfg.realign_min_fz_n:          # also False for nan
             return None
-        cop = np.asarray(state.cop_mm, float)
+        cop = np.asarray(state.cop_static_mm, float)
         if not np.all(np.isfinite(cop)):
             return None
         norm = float(np.hypot(*cop))
