@@ -4,3 +4,5 @@ __pycache__/
 .cache/
 outputs/
 MUJOCO_LOG.TXT
+firmware/*/.pio/
+runs/

@@ -1,0 +1,7 @@
+# Environment that drives the real rig (conda env "lerobot", Python 3.12). See setup/README.md.
+lerobot[feetech]==0.7.0
+mujoco==4.0.1
+numpy
+scipy
+pyserial
+pytest
