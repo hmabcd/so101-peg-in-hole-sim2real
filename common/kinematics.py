@@ -123,7 +123,9 @@ class Kinematics:
            W the wrist_flex anchor. c is known once roll is chosen.
         2. Pan. Work in the arm's own frame (pan = 0). There W lies in the plane y = S0_y, so the
            tip's horizontal position relative to the pan axis is (X, Y) with
-               Y = S0_y + c_y - P0_y          (fixed lateral offset, -18.9 mm here)
+               Y = S0_y + c_y - P0_y          (lateral offset: -0.6 mm at roll = 0, +-9.1 mm with
+                                               roll; the pitch joints sit 18.3 mm to one side and
+                                               the wrist brings the tool 18.1 mm back)
                X = sqrt(|u|^2 - Y^2),         u = T*_xy - P0_xy  (rotation keeps the length).
            The pan rotation (about -z) must turn (X, Y) into u:
                shoulder_pan = atan2(Y, X) - atan2(u_y, u_x).
