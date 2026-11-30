@@ -21,7 +21,7 @@ from typing import Protocol
 
 import numpy as np
 
-from common.kinematics import JOINTS, Kinematics
+from common.kinematics import JOINTS, IKError, Kinematics
 
 ROOT = Path(__file__).resolve().parents[1]
 JOINT_MAP_JSON = ROOT / "config" / "joint_map.json"
@@ -110,10 +110,17 @@ class LeRobotBackend:
 # ----------------------------------------------------------------------------- mock backend
 
 class MujocoBackend:
-    """Kinematic stand-in for the arm: joints move toward the goal at `speed_deg_s` in real time.
+    """Kinematic stand-in for the arm, behaving like position-controlled servos meeting a block.
 
-    Load is the static torque (gravity + reaction to the contact force from `world`) over the
-    estimated stall torque, so the harness's load checks behave plausibly.
+    `self.q` is the servos' setpoint; it moves toward the goal at `speed_deg_s` in real time.
+    Without contact the arm is where the setpoint is. With a `world` (MockWorld), the arm cannot
+    go below the surface under the peg: the reported joints are those of the setpoint tip with
+    its height clamped to the surface (it still follows the setpoint sideways, i.e. slides),
+    while MockWorld turns the setpoint's distance below the surface into force. That is what a
+    real position-controlled arm does: it stops at contact, the command keeps going, and the
+    servo error becomes force.
+
+    Load is the static torque (gravity + reaction to that force) over the estimated stall torque.
     """
 
     def __init__(self, kin: Kinematics, q0_deg, speed_deg_s: float = 90.0, world=None):
@@ -124,6 +131,7 @@ class MujocoBackend:
         self.t = time.monotonic()
         self.lock = threading.Lock()
         self._kin_world = Kinematics(kin.cfg)          # separate MjData for MockWorld's thread
+        self._q_actual = self.q.copy()
 
     def _update(self):
         now = time.monotonic()
@@ -138,10 +146,23 @@ class MujocoBackend:
     def read_positions(self) -> np.ndarray:
         with self.lock:
             self._update()
-            return self.q.copy()
+            q_set = self.q.copy()
+        if self.world is None:
+            return q_set
+        tip = self.kin.fk(q_set)
+        height, _ = self.world.surface(tip[:2])
+        if tip[2] >= height:
+            self._q_actual = q_set
+        else:                                           # blocked: stay on the surface
+            tip[2] = height
+            try:
+                self._q_actual = self.kin.ik(tip, self._q_actual, iters=50)
+            except IKError:
+                pass
+        return self._q_actual.copy()
 
     def tip_task_mm(self) -> np.ndarray:
-        """For MockWorld (its own thread): FK of the current joints."""
+        """For MockWorld (its own thread): FK of the servo setpoint."""
         with self.lock:
             q = self.q.copy()
         return self._kin_world.fk(q)

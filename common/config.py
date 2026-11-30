@@ -50,6 +50,11 @@ class Config:
     spiral_max_radius_mm: float = 2.0
     workspace_radius_mm: float = 5.0        # lateral targets are clipped to this circle
 
+    # scripted baseline (common/policies.ScriptedPolicy)
+    policy_contact_fz_n: float = 1.0        # contact outside the bore -> REALIGN against the CoP
+    policy_unload_fz_n: float = 3.0         # pressing harder than this -> WITHDRAW one step first
+    policy_stall_mm: float = 0.2            # depth progress per decision below this = stalled
+
     # sensing and safety
     contact_fz_n: float = 0.5
     fz_abort_n: float = 6.0                 # SOFTWARE_PREP.md §5

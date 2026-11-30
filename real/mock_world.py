@@ -32,25 +32,30 @@ class MockWorld:
         self.k = stiffness_n_per_mm
         self.lock = threading.Lock()
 
-    def load(self) -> tuple[float, float, float]:
-        """(Fz in N, contact x in m, contact y in m) in the rig frame (origin on the true hole axis)."""
-        with self.lock:
-            tip = np.asarray(self.tip_fn(), float)
+    def surface(self, tip_xy_mm) -> tuple[float, np.ndarray]:
+        """Height (nominal task frame, mm) the peg tip rests on at this lateral position, and the
+        contact point (mm, rig frame = relative to the true hole axis)."""
         c = self.cfg
         R, rp, ch = c.hole_diameter_mm / 2, c.peg_diameter_mm / 2, c.hole_chamfer_mm
-        rel = tip[:2] - self.err
+        rel = np.asarray(tip_xy_mm, float)[:2] - self.err
         e = float(np.hypot(*rel))
         u = rel / e if e > 1e-9 else np.array([1.0, 0.0])
-        if e <= R - rp:                                   # peg fits the bore
-            surface, rho = -c.hole_depth_mm, 0.0
-            point = rel
-        else:
-            outer = e + rp                                # farthest footprint radius
-            surface = -max(0.0, min(ch, R + ch - outer))  # top face (0) or on the chamfer
-            rho = outer if surface < 0 else (outer + max(R + ch, e - rp)) / 2
-            point = u * rho
-        depth_into = surface - tip[2]
+        if e <= R - rp:                                   # peg fits the bore: rests on the floor
+            return -c.hole_depth_mm, rel
+        outer = e + rp                                    # farthest footprint radius
+        height = -max(0.0, min(ch, R + ch - outer))       # top face (0) or on the chamfer
+        rho = outer if height < 0 else (outer + max(R + ch, e - rp)) / 2
+        return height, u * rho
+
+    def load(self) -> tuple[float, float, float]:
+        """(Fz in N, contact x in m, contact y in m) in the rig frame (origin on the true hole axis).
+
+        tip_fn gives the servos' *setpoint* tip; how far it is below the surface is how much the
+        position servos are being held back, and Fz = stiffness * that distance."""
+        with self.lock:
+            tip = np.asarray(self.tip_fn(), float)
+        height, point = self.surface(tip[:2])
+        depth_into = height - tip[2]
         if depth_into <= 0:
             return 0.0, 0.0, 0.0
-        fz = self.k * depth_into
-        return fz, float(point[0]) * 1e-3, float(point[1]) * 1e-3
+        return self.k * depth_into, float(point[0]) * 1e-3, float(point[1]) * 1e-3

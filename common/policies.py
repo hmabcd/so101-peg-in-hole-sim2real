@@ -20,27 +20,54 @@ class Policy(Protocol):
 
 
 class ScriptedPolicy:
-    """USER: rule baseline.
+    """Reactive rule baseline, using only what the real rig measures (Fz, CoP, FK tip height).
 
-    Port of the ME5418 reactive rule (yield_to_fit/policies.py in the submitted code), using
-    only what the real rig measures:
-      - CONTINUE while the peg goes down and Fz stays below a contact threshold;
-      - when stalled (no depth progress over a few decisions while Fz is high):
-        WITHDRAW until unloaded and lifted to just above the mouth,
-        then REALIGN for a few decisions (or until the CoP-based correction is small),
-        then CONTINUE again;
-      - HOLD is available but optional.
-    Keep its thresholds in Config (add fields) so the comparison with the policy is fair.
+    Adapted from the ME5418 rule (yield_to_fit/policies.py: on contact HOLD, WITHDRAW until
+    lifted and unloaded, REALIGN, then CONTINUE). That rule searched *after* lifting because its
+    REALIGN used a camera-like position estimate. Here REALIGN steps against the centre of
+    pressure, which exists only while the peg touches the block, so the rule searches *in light
+    contact* instead:
+
+      1. Fz > policy_unload_fz_n           -> WITHDRAW   (back off before the 6 N abort)
+      2. tip in the bore (z < -chamfer):
+           pressing (Fz >= contact) with no depth progress after a CONTINUE
+                                           -> WITHDRAW   (one step up: wiggle out of a jam)
+           otherwise                       -> CONTINUE
+      3. outside the bore, Fz >= policy_contact_fz_n
+                                           -> REALIGN    (CoP-guided step towards the centre)
+      4. otherwise                         -> CONTINUE
+
+    The contact test is on force, not on stalled depth: a blocked peg on the real arm stops
+    moving, but position-controlled servos keep "moving" the command, so force is the reliable
+    signal on both the real arm and the kinematic mock.
     """
 
     def __init__(self, cfg: Config):
         self.cfg = cfg
+        self.reset()
 
     def reset(self) -> None:
-        pass
+        self.last_z: float | None = None
+        self.last_action: int | None = None
 
     def act(self, obs: np.ndarray, state: ControlState) -> int:
-        raise NotImplementedError("common/policies.ScriptedPolicy is the user's part")
+        c = self.cfg
+        z = float(state.tip_mm[2])
+        progress = (self.last_z - z) if self.last_z is not None else float("inf")
+        self.last_z = z
+        in_bore = z < -c.hole_chamfer_mm
+        if state.fz_n > c.policy_unload_fz_n:
+            action = WITHDRAW
+        elif in_bore:
+            jammed = (state.fz_n >= c.policy_contact_fz_n and self.last_action == CONTINUE
+                      and progress < c.policy_stall_mm)
+            action = WITHDRAW if jammed else CONTINUE
+        elif state.fz_n >= c.policy_contact_fz_n:
+            action = REALIGN
+        else:
+            action = CONTINUE
+        self.last_action = action
+        return action
 
 
 class DQNPolicy:

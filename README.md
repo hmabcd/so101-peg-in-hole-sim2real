@@ -11,11 +11,11 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 | `firmware/loadcell_esp32/` | A：ESP32-S3 读 4 路 HX711，二进制帧 + CRC，去皮/标定存 NVS | 完成，`pio run` 编译通过 |
 | `real/forcesense.py` | B：读串口 → 4 路力 → Fz 和压力中心；带和固件行为一致的 mock | 完成，有测试 |
 | `real/arm.py`、`real/mock_world.py` | C：SO-101 接口（LeRobot 0.7.0）、关节映射、安全限制；MuJoCo mock 和轴孔接触 mock | 完成，有测试 |
-| `common/` | D：配置、运动学（数值 IK）、观测；**`primitives.py`、`policies.ScriptedPolicy`、`kinematics.ik_analytic` 由你写** | 接口和测试已写好 |
+| `common/` | D：配置、运动学（数值 IK 和解析 IK）、观测、4 个动作（`primitives.py`）、脚本基线策略（`policies.py`） | 完成，有测试 |
 | `real/run_trial.py` | E：实验脚本：20 Hz 循环、4 Hz 决策、6 N 中止、每次试验一份 CSV | 完成，mock 上端到端测试通过 |
 | `sim/env_insert.py` | F：P2 训练环境 | 只有接口和实现计划 |
 | `setup/`、`config/` | G：`lerobot` 环境、udev 规则、串口权限；默认配置和关节映射表 | 完成 |
-| `tests/` | 不需要硬件的测试：`python -m pytest` | 19 个通过，8 个等你的代码 |
+| `tests/` | 不需要硬件的测试：`python -m pytest` | 28 个全部通过 |
 | `third_party/SO-ARM100/` | 官方仓库的稀疏克隆（commit `141aea7`），只取了 SO-101 的仿真模型和 STL | |
 
 ## 克隆
@@ -55,16 +55,21 @@ MUJOCO_GL=egl python print/src/render_previews.py      # 打印件预览图
 MUJOCO_GL=egl python sim/feasibility/so101_feasibility.py --scan --riser 80   # P1，约 20 s
 ```
 
-## 接下来你要写的部分
+## 核心代码怎么读
 
-接口、说明和验收测试都写好了，把下面几个测试从"跳过"变成"通过"就行：
+这几块原定由你自己写，后来改成由 Claude 写（2026-11-30）。面试会被追问的就是这里，建议按这个顺序读，每个文件开头的说明里都写了"为什么这样做"：
 
-| 文件 | 内容 | 验收测试 |
+| 顺序 | 文件 | 要能讲清楚的问题 |
 |---|---|---|
-| `common/primitives.py` | 4 个动作：CONTINUE / HOLD / WITHDRAW / REALIGN（按压力中心修正，Fz 小时螺旋搜索） | `tests/test_primitives.py`（7 个） |
-| `common/policies.py` 的 `ScriptedPolicy` | 脚本基线：移植 ME5418 的规则，只用真机能测到的量 | 写好后跑 `python real/run_trial.py --backend mock --trials 5 --start-offset-mm 1.5` |
-| `common/kinematics.py` 的 `ik_analytic` | P3：解析逆解 | `tests/test_kinematics.py::test_analytic_matches_numeric` |
+| 1 | `common/kinematics.py` 的 `ik_analytic` | 为什么腕部旋转是自由参数；为什么"工具竖直"等价于 wrist_flex = 90° − lift − elbow；平面两连杆为什么用复数写；肘部两个解怎么选 |
+| 2 | `common/primitives.py` | CONTINUE 为什么从指令位置往下走而不是从实测位置；位置控制下"指令压进表面"怎么变成力；REALIGN 为什么朝压力中心的反方向走；什么时候 REALIGN 不可行 |
+| 3 | `common/policies.py` 的 `ScriptedPolicy` | 和 ME5418 规则的区别（先抬起再搜索 → 轻接触时搜索），以及为什么判断接触用力而不用"深度没有进展" |
+| 4 | `real/arm.py` 的 `MujocoBackend` 和 `real/mock_world.py` | mock 怎么模拟"位置伺服碰到障碍"：实际位置停在表面，指令继续往下，差值变成力 |
+
+在 mock 上跑脚本基线（孔实际偏了 4.5 mm，控制器不知道）：
 
 ```bash
-python -m pytest -rs        # -rs 会列出哪些测试在等你的代码
+python real/run_trial.py --backend mock --policy scripted --trials 3 --hole-error-mm=4.5,0
 ```
+
+mock 没有摩擦，压力中心也是理想的，所以 mock 上能插进去，不代表真机上一定行；它只说明逻辑和整条链路是通的。

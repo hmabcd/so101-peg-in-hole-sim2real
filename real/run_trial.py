@@ -62,6 +62,7 @@ def build_rig(cfg: Config, backend: str, arm_port: str, loadcell_port: str,
     q0 = kin.ik([0, 0, cfg.approach_height_mm], [0, -20, 30, 80, 0])
     be = MujocoBackend(kin, q0)
     world = MockWorld(cfg, be.tip_task_mm, hole_error_mm)
+    be.world = world
     sensor = ForceSensor(MockLoadCellDevice(load_fn=lambda t: world.load()))
     sensor.tare()
     for cell in range(4):                    # the mock's cells are "calibrated" like real ones

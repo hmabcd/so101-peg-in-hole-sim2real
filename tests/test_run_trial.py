@@ -60,3 +60,20 @@ def test_misaligned_push_aborts_on_force(cfg, tmp_path):
     r = _run(cfg, tmp_path, (5.0, 0.0))                    # lands on the top face
     assert r["result"] == "abort_force"
     assert cfg.fz_abort_n < r["max_fz_n"] < cfg.fz_abort_n + 3
+
+
+def test_scripted_policy_recovers_from_top_face(tmp_path):
+    """Real primitives + scripted baseline: the hole is 4.5 mm from where the controller thinks,
+    so the peg lands on the top face; CoP-guided REALIGN must bring it in."""
+    from common.policies import ScriptedPolicy
+    from common.primitives import Primitives
+    cfg = Config.load()
+    rig = build_rig(cfg, "mock", "", "", hole_error_mm=(4.5, 0.0))
+    try:
+        rig.sensor.start()
+        with rig.arm:
+            r = run_trial(rig, ScriptedPolicy(cfg), Primitives(cfg), cfg, tmp_path / "s.csv")
+    finally:
+        rig.close()
+    assert r["result"] == "success", r
+    assert r["REALIGN"] >= 2 and r["max_fz_n"] < cfg.fz_abort_n

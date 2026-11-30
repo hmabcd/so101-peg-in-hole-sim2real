@@ -157,7 +157,7 @@ setup/                     # udev 规则、环境安装说明
 
 | 事项 | 决定 | 理由 |
 |---|---|---|
-| 分工 | Claude 写 A（固件）、B（力传感）、C（机械臂接口和安全限制、MuJoCo mock）、G（环境配置）、F（环境骨架）和所有测试；**用户写** D 的 `primitives.py`、E 里每一步的控制逻辑和脚本基线策略、P3 的解析逆解。用户的部分由 Claude 先写好接口、说明和单元测试 | 交接文档第五节：运动学、控制回路、动作实现由用户自己掌握 |
+| 分工 | Claude 写 A–G 和所有测试。原定由用户写的 `primitives.py`、`ScriptedPolicy`、P3 解析逆解，**用户在 2026-11-30 改为也由 Claude 写**；用户负责读懂（README 的“核心代码怎么读”） | 交接文档第五节原本要求这几块由用户自己写 |
 | REALIGN | 按压力中心（CoP）的方向横向修正；Fz 太小、CoP 不可信时，退回小范围螺旋搜索 | 真机没有原项目那种孔位估计，螺旋搜索是盲找；CoP 直接给出接触点偏在哪一边。和原项目不同，最终报告要写明 |
 | HX711 采样率 | **80 Hz**：买 RATE 引脚引出来、能切 80 Hz 的模块 | 10 Hz 时 0.5 s 历史只有 5 帧，而且 4 路不同步，最多差 100 ms，压力中心会失真；80 Hz 时最多差 12.5 ms |
 | 控制频率 / 步长 | 每秒决策 4 次（同原项目）；CONTINUE 每步下降 1 mm | 原项目每步 0.5 mm；SO-101 一个编码器刻度在 0.2 m 力臂上约 0.3 mm，0.5 mm 离分辨率太近 |
@@ -175,7 +175,7 @@ setup/                     # udev 规则、环境安装说明
 | A 固件 | 完成，`pio run` 编译通过（ESP32-S3-DevKitC-1，Arduino）。接线、协议、标定步骤见 `firmware/loadcell_esp32/README.md`。**更正第三部分第 6 步：单路标定要在装上层板之前做**，重物只挂在那一根梁的受力端上；装好上层板后再去皮一次 |
 | B 力传感 | 完成：`real/loadcell_protocol.py`、`real/forcesense.py`；mock 设备模拟 4 路不同步采样和噪声 |
 | C 机械臂接口 | 完成：`real/arm.py`（LeRobot 0.7.0 后端、`config/joint_map.json` 映射、关节限位、每步 ≤ 2°、速度 ≤ 30°/s、异常时停住并关力矩）；MuJoCo mock 后端；`real/mock_world.py` 轴孔接触 mock。`Present_Load` / `Present_Temperature` 的寄存器名到货后核对 |
-| D 共用部分 | 配置、数值 IK、观测已完成；`primitives.py`、`ScriptedPolicy`、`ik_analytic` 留给用户，接口和验收测试已写好 |
+| D 共用部分 | 完成：配置、数值 IK、解析 IK（与 FK 误差 < 1e-12 mm）、观测、4 个动作、脚本基线策略。脚本基线在 mock 上能从孔座顶面（孔偏 4.5 mm）用 3 步 REALIGN 插进去 |
 | E 实验脚本 | 完成：`real/run_trial.py`；用替身策略在 mock 上测过"对准时插到底"和"压在顶面时 6 N 中止" |
 | F 训练环境 | 只有接口（动作、观测空间和真机一致）和实现计划 |
 | G 环境配置 | 完成：`setup/README.md`、`setup/99-sim2real.rules`、`requirements-real.txt` |
