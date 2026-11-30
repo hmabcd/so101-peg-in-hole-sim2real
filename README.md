@@ -9,6 +9,8 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 | `sim/feasibility/` | P1 脚本 | |
 | `SOFTWARE_PREP.md` | 到货前要写的软件、到货后的上手流程；第五节是已定的决定 | |
 | `REVIEW_FIXES.md` | 对 `ea4420f` 的代码审查和处理记录 | 已处理 |
+| `AGENTS.md` | 给 AI 编程助手的交接说明（Antigravity 等工具会自动读） | |
+| `OPERATIONS.md` | 操作注意事项：下单、到货上手、做实验时容易出错的地方 | |
 | `firmware/loadcell_esp32/` | A：ESP32-S3 读 4 路 HX711，二进制帧 + CRC，去皮/标定存 NVS | 完成，`pio run` 编译通过 |
 | `real/forcesense.py` | B：读串口 → 4 路力 → Fz 和压力中心；带和固件行为一致的 mock | 完成，有测试 |
 | `real/arm.py`、`real/mock_world.py` | C：SO-101 接口（LeRobot 0.7.0）、关节映射、安全限制；MuJoCo mock 和轴孔接触 mock | 完成，有测试 |
