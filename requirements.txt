@@ -1,0 +1,7 @@
+# Python 3.12; versions used on 2026-11-30
+mujoco==4.0.1
+cadquery==2.8.0
+numpy==2.5.5
+scipy==1.18.1
+matplotlib==3.11.2
+gymnasium==1.4.0

@@ -1,0 +1,136 @@
+{
+  "assumptions": {
+    "model": "third_party/SO-ARM100/Simulation/SO101/so101_new_calib.xml",
+    "grasp": "top-down, peg coaxial with wrist_roll",
+    "riser_mm": 80.0,
+    "stall_torque_nm_at_5V": 1.348,
+    "backlash_deg": 0.5,
+    "margin_deg": 5.0,
+    "approach_mm": 20.0,
+    "depth_mm": 25.0,
+    "hole_top_above_rig_surface_mm": 65.7,
+    "peg_tip_in_gripper_mm": [
+      9.1,
+      0.0,
+      -152.4
+    ],
+    "fixed_jaw_tip_z_mm": -104.4,
+    "fixed_jaw_inner_face_x_mm": -7.9
+  },
+  "riser_scan": [
+    {
+      "riser_mm": 0,
+      "ok_cells": 0,
+      "reachable": 0,
+      "F_half_stall_best": 0.0,
+      "F_half_stall_median": 0.0
+    },
+    {
+      "riser_mm": 40,
+      "ok_cells": 0,
+      "reachable": 0,
+      "F_half_stall_best": 0.0,
+      "F_half_stall_median": 0.0
+    },
+    {
+      "riser_mm": 60,
+      "ok_cells": 35,
+      "reachable": 106,
+      "F_half_stall_best": 8.460182319689256,
+      "F_half_stall_median": 7.535133180447969
+    },
+    {
+      "riser_mm": 80,
+      "ok_cells": 125,
+      "reachable": 151,
+      "F_half_stall_best": 8.61474966613017,
+      "F_half_stall_median": 7.045004005618738
+    },
+    {
+      "riser_mm": 100,
+      "ok_cells": 169,
+      "reachable": 186,
+      "F_half_stall_best": 8.911213289052487,
+      "F_half_stall_median": 6.749111895324602
+    },
+    {
+      "riser_mm": 120,
+      "ok_cells": 192,
+      "reachable": 199,
+      "F_half_stall_best": 9.824941289302304,
+      "F_half_stall_median": 6.684661478070646
+    }
+  ],
+  "grid": {
+    "x_mm": [
+      80,
+      350
+    ],
+    "y_mm": [
+      -250,
+      250
+    ],
+    "step_mm": 10,
+    "reachable": 600,
+    "ok": 502
+  },
+  "ok_region": {
+    "x_mm": [
+      80,
+      270
+    ],
+    "y_mm": [
+      -210,
+      230
+    ],
+    "F_max_half_stall_N": [
+      6.18,
+      8.61
+    ],
+    "backlash_worst_mm": [
+      6.58,
+      7.6
+    ]
+  },
+  "recommended": {
+    "hole_xy_mm": [
+      180,
+      0
+    ],
+    "margin_deg": 12.1,
+    "F_max_N": {
+      "stall_5V": 13.08,
+      "half_stall": 7.84
+    },
+    "backlash_worst_mm": 6.94,
+    "backlash_rms_mm": 2.05,
+    "q_approach_deg": {
+      "shoulder_pan": 2.0,
+      "shoulder_lift": -29.6,
+      "elbow_flex": 36.7,
+      "wrist_flex": 82.9,
+      "wrist_roll": 37.3
+    },
+    "q_inserted_deg": {
+      "shoulder_pan": 2.0,
+      "shoulder_lift": -22.9,
+      "elbow_flex": 51.2,
+      "wrist_flex": 61.7,
+      "wrist_roll": 37.3
+    },
+    "gravity_torque_inserted_nm": {
+      "shoulder_pan": -0.0,
+      "shoulder_lift": -0.254,
+      "elbow_flex": -0.336,
+      "wrist_flex": -0.004,
+      "wrist_roll": -0.0
+    },
+    "torque_per_newton_push_nm": {
+      "shoulder_pan": 0.0,
+      "shoulder_lift": 0.1107,
+      "elbow_flex": 0.1287,
+      "wrist_flex": 0.0075,
+      "wrist_roll": 0.0
+    }
+  }
+}

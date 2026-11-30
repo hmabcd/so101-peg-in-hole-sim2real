@@ -1,0 +1,199 @@
+{
+  "note": "mm. Origin: centre of the upper-plate top face (= hole axis), z up. load_point = centroid of the two load-end bolts, where the bar takes the upper plate's load.",
+  "params": {
+    "peg_d": 20.0,
+    "peg_len": 45.0,
+    "peg_tip_chamfer": 1.5,
+    "flange_x": 56.0,
+    "flange_y": 16.0,
+    "flange_t": 3.0,
+    "grip_w": 34.0,
+    "grip_t": 14.0,
+    "grip_h": 24.0,
+    "clearances": [
+      4.0,
+      2.0,
+      1.0,
+      0.5
+    ],
+    "hole_chamfer": 1.5,
+    "hole_depth": 30.0,
+    "block_size": 56.0,
+    "block_floor": 5.0,
+    "vent_d": 3.0,
+    "m3_clear": 3.4,
+    "m3_cbore_d": 6.5,
+    "m3_cbore_depth": 3.5,
+    "m3_pitch": 42.0,
+    "m3_nut_af": 5.7,
+    "m3_nut_depth": 2.6,
+    "cell_len": 80.0,
+    "cell_w": 12.7,
+    "cell_h": 12.7,
+    "cell_hole_offset": 5.0,
+    "cell_hole_pitch": 15.0,
+    "fixed_bolt_clear": 5.5,
+    "fixed_bolt_head": 9.2,
+    "load_bolt_clear": 4.5,
+    "load_bolt_head": 7.6,
+    "bolt_cbore_depth": 3.0,
+    "plate": 120.0,
+    "plate_t": 5.0,
+    "pad_h": 4.0,
+    "pad_margin": 2.0,
+    "pinwheel_e": 40.0,
+    "pinwheel_s": 10.0,
+    "corner_hole": 4.5,
+    "corner_inset": 6.0,
+    "riser_h": 80.0,
+    "riser_x": [
+      -26.4,
+      68.6
+    ],
+    "riser_y": 59.5,
+    "riser_flange": 12.0,
+    "riser_flange_t": 6.0,
+    "base_holes": [
+      [
+        -14.24,
+        31.75
+      ],
+      [
+        -14.24,
+        -31.75
+      ],
+      [
+        55.54,
+        27.78
+      ],
+      [
+        55.54,
+        -27.78
+      ]
+    ],
+    "m4_clear": 4.5,
+    "m4_nut_af": 7.3,
+    "m4_nut_t": 3.6,
+    "nut_slot_depth": 9.0,
+    "m4_hole_depth": 25.0,
+    "wood_screw_clear": 4.5,
+    "rig_x": 180.0
+  },
+  "heights_from_table": {
+    "cell_bottom": 9.0,
+    "cell_top": 21.7,
+    "upper_plate_top": 30.7,
+    "hole_top": 65.7,
+    "hole_bottom": 35.7
+  },
+  "cells": [
+    {
+      "index": 0,
+      "load_point": [
+        37.5,
+        -40.0
+      ],
+      "load_holes": [
+        [
+          45.0,
+          -40.0
+        ],
+        [
+          30.0,
+          -40.0
+        ]
+      ],
+      "fixed_holes": [
+        [
+          -25.0,
+          -40.0
+        ],
+        [
+          -10.0,
+          -40.0
+        ]
+      ]
+    },
+    {
+      "index": 1,
+      "load_point": [
+        40.0,
+        37.5
+      ],
+      "load_holes": [
+        [
+          40.0,
+          45.0
+        ],
+        [
+          40.0,
+          30.0
+        ]
+      ],
+      "fixed_holes": [
+        [
+          40.0,
+          -25.0
+        ],
+        [
+          40.0,
+          -10.0
+        ]
+      ]
+    },
+    {
+      "index": 2,
+      "load_point": [
+        -37.5,
+        40.0
+      ],
+      "load_holes": [
+        [
+          -45.0,
+          40.0
+        ],
+        [
+          -30.0,
+          40.0
+        ]
+      ],
+      "fixed_holes": [
+        [
+          25.0,
+          40.0
+        ],
+        [
+          10.0,
+          40.0
+        ]
+      ]
+    },
+    {
+      "index": 3,
+      "load_point": [
+        -40.0,
+        -37.5
+      ],
+      "load_holes": [
+        [
+          -40.0,
+          -45.0
+        ],
+        [
+          -40.0,
+          -30.0
+        ]
+      ],
+      "fixed_holes": [
+        [
+          -40.0,
+          25.0
+        ],
+        [
+          -40.0,
+          10.0
+        ]
+      ]
+    }
+  ]
+}
