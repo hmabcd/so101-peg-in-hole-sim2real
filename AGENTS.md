@@ -145,6 +145,9 @@ dimensions in `print/src/make_parts.py` are placeholders until the user buys the
 
 1. Before ordering (2026-12-05): load-cell drawing (user supplies link/drawing) → `make_parts.py
    --set ...` → re-export STLs (clearance check must print OK) → `python -m pytest`.
+   Open design issue (needs the user's decision, it changes a §5 rule): the fixed 1 mm REALIGN step
+   limit-cycles across tight holes (mock D20.5: 3/5, the peg jumps 0.72 ↔ 0.28 mm around a 0.25 mm
+   capture window; `docs/baseline_mock.md`). Candidate: halve the step when the CoP direction flips.
 2. P2: contact physics in `sim/env_insert.py` following its docstring plan (sensor site in the
    load-cell plane, actuator limit ±1.35 N·m, ±0.5° backlash, per-cell 80 Hz sampling,
    domain randomisation), then SB3 Double DQN with demonstrations from `ScriptedPolicy`.
