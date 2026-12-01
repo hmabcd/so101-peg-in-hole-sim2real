@@ -50,6 +50,7 @@ def test_realign_moves_against_cop(prim):
     c = prim.cfg
     out = prim.target(REALIGN, _state([1.0, 0.0, 0.5], fz=2.0, cop=(6.0, 0.0)))
     assert np.allclose(out, [1.0 - c.realign_step_mm, 0.0, 0.5], atol=1e-6)
+    prim.reset()           # a separate case: in the same trial this reversal would halve the step
     out = prim.target(REALIGN, _state([0.0, 0.0, 0.5], fz=2.0, cop=(-3.0, 4.0)))
     assert np.allclose(out[:2], np.array([3.0, -4.0]) / 5.0 * c.realign_step_mm, atol=1e-6)
 
@@ -84,3 +85,28 @@ def test_workspace_clip(prim):
     c = prim.cfg
     out = prim.target(REALIGN, _state([c.workspace_radius_mm - 0.2, 0, 1.0], fz=2.0, cop=(-5.0, 0.0)))
     assert np.linalg.norm(out[:2]) <= c.workspace_radius_mm + 1e-9
+
+
+def test_realign_halves_step_when_cop_direction_flips(prim):
+    """A fixed step overshoots a capture window smaller than itself forever (mock D20.5: 0.72 <->
+    0.28 mm around a 0.25 mm window, docs/baseline_mock.md). Each reversal of the CoP direction
+    means the last step crossed the hole axis: halve the step, down to realign_min_step_mm."""
+    c = prim.cfg
+    full = c.realign_step_mm
+    out = prim.target(REALIGN, _state([0.7, 0.0, 0.5], fz=2.0, cop=(30.0, 0.0)))
+    assert np.allclose(out[:2], [0.7 - full, 0.0])
+    out = prim.target(REALIGN, _state([-0.3, 0.0, 0.5], fz=2.0, cop=(-30.0, 0.0)))      # crossed
+    assert np.allclose(out[:2], [-0.3 + full / 2, 0.0])
+    # CONTINUE / WITHDRAW in between (the scripted policy's press-and-back-off cycle) keep the step
+    prim.target(CONTINUE, _state([0.2, 0.0, 0.5]))
+    prim.target(WITHDRAW, _state([0.2, 0.0, -0.5]))
+    out = prim.target(REALIGN, _state([0.2, 0.0, 0.5], fz=2.0, cop=(30.0, 0.0)))        # crossed again
+    assert np.allclose(out[:2], [0.2 - full / 4, 0.0])
+    out = prim.target(REALIGN, _state([0.2, 0.0, 0.5], fz=2.0, cop=(30.0, 0.0)))        # same side
+    assert np.allclose(out[:2], [0.2 - full / 4, 0.0])
+    for k in range(12):                                                                  # keeps flipping
+        out = prim.target(REALIGN, _state([0.0, 0.0, 0.5], fz=2.0, cop=((-1) ** (k + 1) * 30.0, 0.0)))
+    assert np.isclose(np.linalg.norm(out[:2]), c.realign_min_step_mm)
+    prim.reset()
+    out = prim.target(REALIGN, _state([0.0, 0.0, 0.5], fz=2.0, cop=(30.0, 0.0)))
+    assert np.allclose(out[:2], [-full, 0.0])                                             # new trial

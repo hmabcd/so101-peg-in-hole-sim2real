@@ -163,7 +163,7 @@ setup/                     # udev 规则、环境安装说明
 | 事项 | 决定 | 理由 |
 |---|---|---|
 | 分工 | Claude 写 A–G 和所有测试。原定由用户写的 `primitives.py`、`ScriptedPolicy`、P3 解析逆解，**用户在 2026-11-30 改为也由 Claude 写**；用户负责读懂（README 的“核心代码怎么读”） | 交接文档第五节原本要求这几块由用户自己写 |
-| REALIGN | 按压力中心（CoP）的方向横向修正；Fz 太小、CoP 不可信时，退回小范围螺旋搜索 | 真机没有原项目那种孔位估计，螺旋搜索是盲找；CoP 直接给出接触点偏在哪一边。和原项目不同，最终报告要写明 |
+| REALIGN | 按压力中心（CoP）的方向横向修正；Fz 太小、CoP 不可信时，退回小范围螺旋搜索。**步长 1 mm，压力中心方向每反转一次减半，最小 0.1 mm**（2026-12-01 用户确认） | 真机没有原项目那种孔位估计，螺旋搜索是盲找；CoP 直接给出接触点偏在哪一边。和原项目不同，最终报告要写明。步长减半：固定 1 mm 时，轴会在比步长还小的捕获范围两侧来回跳（mock 基线 D20.5 只有 3/5，见 `docs/baseline_mock.md`）；方向反转说明上一步跨过了孔轴，减半就是对偏差做二分 |
 | HX711 采样率 | **80 Hz**：买 RATE 引脚引出来、能切 80 Hz 的模块 | 10 Hz 时 0.5 s 历史只有 5 帧，而且 4 路不同步，最多差 100 ms，压力中心会失真；80 Hz 时最多差 12.5 ms |
 | 控制频率 / 步长 | 每秒决策 4 次（同原项目）；CONTINUE 每步下降 1 mm | 原项目每步 0.5 mm；SO-101 一个编码器刻度在 0.2 m 力臂上约 0.3 mm，0.5 mm 离分辨率太近 |
 | 安全中止 | **Fz > 6 N** 立刻 WITHDRAW 并停止；同时监控舵机负载和温度 | 10 N 时肘关节约需 1.0 N·m，约为 5 V 堵转力矩的 75%；P1 估计长期可用 5–8 N |
@@ -185,4 +185,4 @@ setup/                     # udev 规则、环境安装说明
 | F 训练环境 | 只有接口（动作、观测空间和真机一致）和实现计划 |
 | G 环境配置 | 完成：`setup/README.md`、`setup/99-sim2real.rules`、`requirements-real.txt` |
 | 审查修改 | `REVIEW_FIXES.md` 已处理，处理记录在该文件最后：力传感中断中止、关力矩前先停靠（机械臂 −y 侧约 35 cm 要留空）、压力中心的侧向力偏差（REALIGN 只用静止时压力中心的方向）、负载寄存器符号、`move_to` 到位判断、深度核对和周期时间。39 个测试通过 |
-| 出发前（2026-12-01） | 大倒角孔座 `D24-easy`（Ø24、6 mm 倒角，`common/config.HOLE_BLOCKS`，`--hole` 同时设孔径和倒角）；接触刚度脚本 `real/measure_stiffness.py`（结果写回 `contact_stiffness_n_per_mm`，mock 用它）；`run_trial` 的 `on_step` 回调（给 ROS 节点）；故障排查 `TROUBLESHOOTING.md`；内存看门狗 `tools/memcap.sh`；mock 基线 `docs/baseline_mock.md`（`tools/mock_baseline.py`）。顺带修了两个问题：孔口倒角原来也倒了孔座顶面四个圆角；mock 舵机的设定值只在读关节时才前进，力最多滞后一个周期。51 个测试通过 |
+| 出发前（2026-12-01） | 大倒角孔座 `D24-easy`（Ø24、6 mm 倒角，`common/config.HOLE_BLOCKS`，`--hole` 同时设孔径和倒角）；接触刚度脚本 `real/measure_stiffness.py`（结果写回 `contact_stiffness_n_per_mm`，mock 用它）；`run_trial` 的 `on_step` 回调（给 ROS 节点）；故障排查 `TROUBLESHOOTING.md`；内存看门狗 `tools/memcap.sh`；mock 基线 `docs/baseline_mock.md`（`tools/mock_baseline.py`）。顺带修了两个问题：孔口倒角原来也倒了孔座顶面四个圆角；mock 舵机的设定值只在读关节时才前进，力最多滞后一个周期。51 个测试通过。之后按 mock 基线的结果把 REALIGN 步长改成方向反转时减半（第五节），53 个测试通过 |

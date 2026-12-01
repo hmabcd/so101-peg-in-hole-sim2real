@@ -234,3 +234,24 @@ def test_on_step_exception_ends_trial_cleanly(cfg, tmp_path):
     r = _run(cfg, tmp_path, (0.5, -0.5), on_step=broken)
     assert r["result"] == "abort_callback: ValueError: publisher broke"
     assert len(list(csv.DictReader(open(tmp_path / "t.csv")))) == 4
+
+
+def test_scripted_policy_gets_into_tight_hole(tmp_path):
+    """The two D20.5 timeouts of the first mock baseline (docs/baseline_mock.md): hole 1.8 mm off,
+    these starts. With a fixed 1 mm REALIGN step the peg jumped across the 0.25 mm per-side capture
+    window until the 20 s timeout; halving the step on each CoP reversal must get it in."""
+    from common.config import hole_overrides
+    from common.policies import ScriptedPolicy
+    from common.primitives import Primitives
+    for start in [(0.12, 0.03), (-0.93, -0.26)]:
+        cfg = Config.load(overrides={**hole_overrides("D20.5"), "max_speed_deg_s": 120.0,
+                                     "park_speed_deg_s": 120.0})
+        rig = build_rig(cfg, "mock", "", "", hole_error_mm=(1.5, -1.0))
+        try:
+            rig.sensor.start()
+            with rig.arm:
+                r = run_trial(rig, ScriptedPolicy(cfg), Primitives(cfg), cfg, tmp_path / "d.csv", start)
+        finally:
+            rig.close()
+        assert r["result"] == "success", (start, r)
+        assert r["max_fz_n"] < cfg.fz_abort_n

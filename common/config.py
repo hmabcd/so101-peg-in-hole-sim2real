@@ -64,7 +64,8 @@ class Config:
     target_depth_mm: float = 25.0
     continue_step_mm: float = 1.0           # per decision
     withdraw_step_mm: float = 2.0           # per decision
-    realign_step_mm: float = 1.0            # per decision
+    realign_step_mm: float = 1.0            # per decision, at the start of a trial
+    realign_min_step_mm: float = 0.1        # halved on each CoP reversal down to this (primitives.py)
     realign_min_fz_n: float = 0.5           # below this the CoP is not trusted -> spiral search
     spiral_radius_step_mm: float = 0.2
     spiral_angle_step_deg: float = 60.0

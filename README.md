@@ -20,7 +20,7 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 | `real/measure_stiffness.py` | 接触刚度：在孔座顶面慢慢压、松，拟合每毫米多少牛，写回 `config/default.json`（mock 也用这个值） | 完成，mock 上能测回设定值；真机待测 |
 | `sim/env_insert.py` | F：P2 训练环境 | 只有接口和实现计划 |
 | `setup/`、`config/` | G：`lerobot` 环境、udev 规则、串口权限；默认配置和关节映射表 | 完成 |
-| `tests/` | 不需要硬件的测试：`python -m pytest`（约 2–3 分钟） | 51 个全部通过 |
+| `tests/` | 不需要硬件的测试：`python -m pytest`（约 2–3 分钟） | 53 个全部通过 |
 | `docs/baseline_mock.md` | 出发前在 mock 上的基线结果（脚本基线，各孔座、各孔位误差） | 2026-12-01 |
 | `tools/memcap.sh` | 内存看门狗：给命令加内存上限，超了只杀这个命令 | |
 | `third_party/SO-ARM100/` | 官方仓库的稀疏克隆（commit `141aea7`），只取了 SO-101 的仿真模型和 STL | |
@@ -69,7 +69,7 @@ MUJOCO_GL=egl python sim/feasibility/so101_feasibility.py --scan --riser 80   # 
 | 顺序 | 文件 | 要能讲清楚的问题 |
 |---|---|---|
 | 1 | `common/kinematics.py` 的 `ik_analytic` | 为什么腕部旋转是自由参数；为什么"工具竖直"等价于 wrist_flex = 90° − lift − elbow；平面两连杆为什么用复数写；肘部两个解怎么选 |
-| 2 | `common/primitives.py` | CONTINUE 为什么从指令位置往下走而不是从实测位置；位置控制下"指令压进表面"怎么变成力；REALIGN 为什么朝压力中心的反方向走、为什么只用**静止时**压力中心的**方向**（侧向力 × 44 mm 力臂会让它偏，见 `real/forcesense.cells_from_wrench`）；什么时候 REALIGN 不可行 |
+| 2 | `common/primitives.py` | CONTINUE 为什么从指令位置往下走而不是从实测位置；位置控制下"指令压进表面"怎么变成力；REALIGN 为什么朝压力中心的反方向走、为什么只用**静止时**压力中心的**方向**（侧向力 × 44 mm 力臂会让它偏，见 `real/forcesense.cells_from_wrench`）；为什么方向一反转步长就减半（固定步长在紧孔上来回跳，见 `docs/baseline_mock.md`）；什么时候 REALIGN 不可行 |
 | 3 | `common/policies.py` 的 `ScriptedPolicy` | 和 ME5418 规则的区别（先抬起再搜索 → 轻接触时搜索），以及为什么判断接触用力而不用"深度没有进展" |
 | 4 | `real/arm.py` 的 `MujocoBackend` 和 `real/mock_world.py` | mock 怎么模拟"位置伺服碰到障碍"：实际位置停在表面，指令继续往下，差值变成力；倒角和摩擦怎么产生侧向力 |
 | 5 | `real/arm.py` 的 `Arm.park_and_release` | 为什么不能直接关力矩；停靠姿态为什么选在侧面而不是重力力矩最小的竖直姿态 |

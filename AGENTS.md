@@ -56,7 +56,7 @@ December 2026).
 | `sim/` | `feasibility/so101_feasibility.py` (P1), `env_insert.py` (P2 skeleton), `view_setup.py` (3-D viewer) |
 | `setup/` | `README.md` (envs, udev, LeRobot setup), `99-sim2real.rules` |
 | `config/` | `default.json` (hole in use, hole offset), `joint_map.json` (to fill on hardware) |
-| `tests/` | 51 tests, no hardware needed |
+| `tests/` | 53 tests, no hardware needed |
 | `tools/memcap.sh` | Memory watchdog (systemd user scope with MemoryMax) |
 | `third_party/SO-ARM100` | Official repo as submodule @ `141aea7` (sparse checkout locally) |
 
@@ -106,10 +106,13 @@ The firmware streams binary frames — don't use a serial monitor; use `ForceSen
   wrist_roll, 9.1 mm offset). Reason: wrist_flex ±95° caps a vertical tool's tip at ~34 mm.
 - Control: observation frames **20 Hz**, decisions **4 Hz**; CONTINUE −1 mm from the *commanded*
   tip; WITHDRAW +2 mm from max(commanded, measured); HOLD latches the *measured* tip.
-- **REALIGN** = 1 mm step opposite to the *direction* of `cop_static_mm` (CoP averaged over frames
+- **REALIGN** = step opposite to the *direction* of `cop_static_mm` (CoP averaged over frames
   with lateral tip speed < 0.5 mm/s and contact); spiral search when none; infeasible (= HOLD) once the
-  tip is below −1.5 mm (in the bore). Reason: load cells sit ~44 mm below the mouth, so lateral forces
+  tip is below −chamfer (in the bore). Reason: load cells sit ~44 mm below the mouth, so lateral forces
   bias CoP by h·F_h/Fz (chamfer: ~h outward; sliding friction can flip the sign).
+  Step: 1 mm, **halved each time the CoP direction reverses** (> 90° from the previous REALIGN's), min
+  0.1 mm, reset per trial, not reset by CONTINUE/WITHDRAW (decided 2026-12-01). Reason: a fixed 1 mm
+  step limit-cycled across D20.5's 0.25 mm capture window in the first mock baseline (3/5).
 - Scripted baseline presses once (CONTINUE) between REALIGNs; **not HOLD** (HOLD relaxes the force,
   so there is no CoP to read).
 - HX711 at **80 Hz** (RATE pin high). Single-cell calibration (`CAL`) **before** fitting the upper plate.
@@ -145,9 +148,6 @@ dimensions in `print/src/make_parts.py` are placeholders until the user buys the
 
 1. Before ordering (2026-12-05): load-cell drawing (user supplies link/drawing) → `make_parts.py
    --set ...` → re-export STLs (clearance check must print OK) → `python -m pytest`.
-   Open design issue (needs the user's decision, it changes a §5 rule): the fixed 1 mm REALIGN step
-   limit-cycles across tight holes (mock D20.5: 3/5, the peg jumps 0.72 ↔ 0.28 mm around a 0.25 mm
-   capture window; `docs/baseline_mock.md`). Candidate: halve the step when the CoP direction flips.
 2. P2: contact physics in `sim/env_insert.py` following its docstring plan (sensor site in the
    load-cell plane, actuator limit ±1.35 N·m, ±0.5° backlash, per-cell 80 Hz sampling,
    domain randomisation), then SB3 Double DQN with demonstrations from `ScriptedPolicy`.

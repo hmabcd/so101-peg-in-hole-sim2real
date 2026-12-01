@@ -19,11 +19,22 @@ trained in simulation means the same thing on the real arm.
             i.e. on the chamfer or above the mouth); in the bore it is infeasible and acts as
             HOLD, because dragging a peg sideways inside the bore only jams it.
             - With a usable *static* centre of pressure (state.cop_static_mm finite and
-              Fz >= realign_min_fz_n): step realign_step_mm OPPOSITE to its DIRECTION. The CoP is
-              where the plate is being pushed, i.e. on the rim on the side towards which the peg
-              is offset, so the hole centre is the other way. This is the decided rule
-              (SOFTWARE_PREP.md §5) and replaces ME5418's spiral, which needed a position
-              estimate the real rig does not have.
+              Fz >= realign_min_fz_n): step OPPOSITE to its DIRECTION. The CoP is where the plate
+              is being pushed, i.e. on the rim on the side towards which the peg is offset, so the
+              hole centre is the other way. This is the decided rule (SOFTWARE_PREP.md §5) and
+              replaces ME5418's spiral, which needed a position estimate the real rig does not have.
+              Step size: realign_step_mm (1 mm), HALVED every time the CoP direction reverses
+              (points more than 90 deg away from the previous REALIGN's), down to
+              realign_min_step_mm. A reversal means the last step carried the peg across the hole
+              axis, i.e. the offset is now smaller than the step. With a fixed step the peg can
+              jump back and forth across a capture window smaller than the step forever: the
+              first mock baseline (docs/baseline_mock.md) timed out 2/5 on D20.5 that way, the
+              peg alternating 0.72 / 0.28 mm off a 0.25 mm per-side window. Halving is a
+              bisection on the offset; large offsets keep the full step because the direction
+              does not reverse. The step only shrinks within a trial (reset() restores it), and
+              CONTINUE / WITHDRAW in between do not reset it, because the scripted policy's
+              press-and-back-off cycle (REALIGN, CONTINUE, WITHDRAW, ...) sits between the
+              REALIGNs of one search.
               Why only the direction, and only the static CoP (REVIEW_FIXES.md P0-3): the load
               cells are h ~ 44 mm below the hole mouth, so a horizontal contact force F_h moves
               the measured CoP by h * F_h / Fz. On the 45 deg chamfer that adds ~h *outward* -
@@ -71,6 +82,8 @@ class Primitives:
         self.spiral_center: np.ndarray | None = None
         self.spiral_index = 0
         self.prev_action: int | None = None
+        self.realign_step = self.cfg.realign_step_mm     # halved on each CoP reversal (see above)
+        self.last_realign_dir: np.ndarray | None = None
 
     # ------------------------------------------------------------------ helpers
     def _clip_lateral(self, target: np.ndarray) -> np.ndarray:
@@ -136,7 +149,11 @@ class Primitives:
                 direction = self._cop_direction(state)
                 if direction is not None:
                     self.spiral_center = None
-                    cmd[:2] -= c.realign_step_mm * direction
+                    if self.last_realign_dir is not None and float(direction @ self.last_realign_dir) < 0:
+                        # the contact moved to the other side of the axis: we overshot
+                        self.realign_step = max(self.realign_step / 2, c.realign_min_step_mm)
+                    self.last_realign_dir = direction
+                    cmd[:2] -= self.realign_step * direction
                 else:
                     if self.spiral_center is None:
                         self.spiral_center = cmd[:2].copy()
