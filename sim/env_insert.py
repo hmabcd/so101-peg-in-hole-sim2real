@@ -22,7 +22,9 @@ Plan for the physics (each item replaces a mock in real/):
      ControlState.cop_static_mm exactly as real/run_trial.py does.
   3. Actuators: position servos with forcerange +-1.35 N m (5 V stall, not the 3.35 N m in
      the official MJCF), the official kp/kv, and +-0.5 deg backlash per joint (the official
-     `backlash` joint class). Servo load = actuator force / 1.35 N m.
+     `backlash` joint class). Servo load = actuator force / 1.35 N m. Check: pressing the peg on
+     the block top, Fz per mm of command must match cfg.contact_stiffness_n_per_mm (measured on
+     the real arm by real/measure_stiffness.py); tune kp until it does.
   4. Domain randomisation per episode: hole position +-3 mm (the controller only knows the
      nominal one), friction, clearance (D24 ... D20.5), cell gains +-2 %, backlash, latency.
   5. Reward and termination as in ME5418: +10 success, -5 failure, time cost, force-exposure

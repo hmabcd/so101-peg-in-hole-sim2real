@@ -77,3 +77,5 @@ MUJOCO_GL=egl python real/run_trial.py --backend mock --policy scripted --trials
 ## 8. ROS 2
 
 本机装的是 ROS 2 Lyrical。先把纯 Python 流程跑通，再把力传感、机械臂、实验脚本包成 ROS 2 节点。
+
+`run_trial(..., on_step=cb)` 是给 ROS 节点留的接口（ROS 资料 8.5 节）：每个控制步调用一次 `cb(q_deg, sample, info)`，节点在里面发布 `/joint_states`、`/ft/wrench` 和动作反馈；返回 `True` 表示取消，`run_trial` 会照常抬出孔再返回（停靠由节点的 `with rig.arm` 负责）。回调里出异常也会按同样的路径结束。试验进行中只能用回调传进来的 `q_deg` 发布关节角，不能另开定时器读舵机总线。说明见 `real/run_trial.py` 里 `run_trial` 的 docstring，用法见 `tests/test_run_trial.py` 最后三个测试。

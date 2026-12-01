@@ -4,21 +4,25 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 
 | 目录 | 内容 | 状态 |
 |---|---|---|
-| `print/` | P0 打印件：参数化 CadQuery 源码、STL/STEP、官方从动臂 STL、80 mm 垫高块、公共底板钻孔模板、打印说明 | 完成（传感器尺寸是占位值，下单后要改） |
+| `print/` | P0 打印件：参数化 CadQuery 源码、STL/STEP、官方从动臂 STL、80 mm 垫高块、4 个孔座 + 1 个上手用的大倒角孔座（6 mm 倒角）、公共底板钻孔模板、打印说明 | 完成（传感器尺寸是占位值，下单后要改） |
 | `docs/feasibility.md` | P1 可行性：够不够得着、姿态、力矩、回差 | 完成；已定：**机械臂装在 80 mm 垫高块上，孔中心在 (180, 0) mm** |
 | `sim/feasibility/` | P1 脚本 | |
 | `SOFTWARE_PREP.md` | 到货前要写的软件、到货后的上手流程；第五节是已定的决定 | |
 | `REVIEW_FIXES.md` | 对 `ea4420f` 的代码审查和处理记录 | 已处理 |
 | `AGENTS.md` | 给 AI 编程助手的交接说明（Antigravity 等工具会自动读） | |
 | `OPERATIONS.md` | 操作注意事项：下单、到货上手、做实验时容易出错的地方 | |
+| `TROUBLESHOOTING.md` | 真机调试故障排查：舵机 ID 冲突、标定失败、HX711 读数乱跳、供电不足、串口找不到，每条按"现象 → 检查 → 解决" | |
 | `firmware/loadcell_esp32/` | A：ESP32-S3 读 4 路 HX711，二进制帧 + CRC，去皮/标定存 NVS | 完成，`pio run` 编译通过 |
 | `real/forcesense.py` | B：读串口 → 4 路力 → Fz 和压力中心；带和固件行为一致的 mock | 完成，有测试 |
 | `real/arm.py`、`real/mock_world.py` | C：SO-101 接口（LeRobot 0.7.0）、关节映射、安全限制；MuJoCo mock 和轴孔接触 mock | 完成，有测试 |
 | `common/` | D：配置、运动学（数值 IK 和解析 IK）、观测、4 个动作（`primitives.py`）、脚本基线策略（`policies.py`） | 完成，有测试 |
-| `real/run_trial.py` | E：实验脚本：20 Hz 循环、4 Hz 决策、6 N 中止、每次试验一份 CSV | 完成，mock 上端到端测试通过 |
+| `real/run_trial.py` | E：实验脚本：20 Hz 循环、4 Hz 决策、6 N 中止、每次试验一份 CSV；`--hole D24-easy` 等选孔座；`on_step` 回调给 ROS 节点用 | 完成，mock 上端到端测试通过 |
+| `real/measure_stiffness.py` | 接触刚度：在孔座顶面慢慢压、松，拟合每毫米多少牛，写回 `config/default.json`（mock 也用这个值） | 完成，mock 上能测回设定值；真机待测 |
 | `sim/env_insert.py` | F：P2 训练环境 | 只有接口和实现计划 |
 | `setup/`、`config/` | G：`lerobot` 环境、udev 规则、串口权限；默认配置和关节映射表 | 完成 |
-| `tests/` | 不需要硬件的测试：`python -m pytest`（约 100 s） | 41 个全部通过 |
+| `tests/` | 不需要硬件的测试：`python -m pytest`（约 2–3 分钟） | 51 个全部通过 |
+| `docs/baseline_mock.md` | 出发前在 mock 上的基线结果（脚本基线，各孔座、各孔位误差） | 2026-12-01 |
+| `tools/memcap.sh` | 内存看门狗：给命令加内存上限，超了只杀这个命令 | |
 | `third_party/SO-ARM100/` | 官方仓库的稀疏克隆（commit `141aea7`），只取了 SO-101 的仿真模型和 STL | |
 
 ## 克隆
@@ -76,4 +80,4 @@ MUJOCO_GL=egl python sim/feasibility/so101_feasibility.py --scan --riser 80   # 
 python real/run_trial.py --backend mock --policy scripted --trials 3 --hole-error-mm=4.5,0
 ```
 
-mock 没有摩擦，压力中心也是理想的，所以 mock 上能插进去，不代表真机上一定行；它只说明逻辑和整条链路是通的。
+mock 的接触、摩擦和压力中心都是简化模型（运动学机械臂、固定的接触刚度 `contact_stiffness_n_per_mm`、库仑摩擦），所以 mock 上能插进去，不代表真机上一定行；它只说明逻辑和整条链路是通的。出发前的 mock 基线见 `docs/baseline_mock.md`。

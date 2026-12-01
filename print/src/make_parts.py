@@ -48,6 +48,13 @@ class Params:
     # Diametral clearances (hole D - peg D): 4 / 2 / 1 / 0.5 mm = 2 / 1 / 0.5 / 0.25 mm per side.
     clearances: tuple = (4.0, 2.0, 1.0, 0.5)
     hole_chamfer: float = 1.5      # 45 deg chamfer at the mouth
+    # Bring-up block ("D24-easy" in common/config.HOLE_BLOCKS): the D24 bore with a large chamfer.
+    # A peg of radius r lands on the chamfer (and is guided in) while its axis is within
+    # R + chamfer - r of the hole axis: 3.5 mm for D24 with 1.5 mm, 8 mm with 6 mm. Before the hole
+    # position and joint map are measured the error can be several mm, so the first end-to-end runs
+    # use this block; the four blocks above are the actual task.
+    easy_clearance: float = 4.0
+    easy_chamfer: float = 6.0
     hole_depth: float = 30.0       # target insertion depth is 25 mm, as in the original task
     block_size: float = 56.0
     block_floor: float = 5.0       # material under the hole
@@ -116,20 +123,29 @@ def make_peg(p: Params) -> cq.Workplane:
 
 # ----------------------------------------------------------------------------- hole block
 
-def make_hole_block(p: Params, clearance: float) -> cq.Workplane:
+def make_hole_block(p: Params, clearance: float, chamfer: float | None = None) -> cq.Workplane:
+    chamfer = p.hole_chamfer if chamfer is None else chamfer
     d_hole = p.peg_d + clearance
     height = p.hole_depth + p.block_floor
+    # the chamfer must stay clear of the bolt counterbores (2 mm wall) and leave a bore
+    bolt_r = p.m3_pitch / math.sqrt(2) - p.m3_cbore_d / 2
+    if d_hole / 2 + chamfer > bolt_r - 2.0 or chamfer >= p.hole_depth - 10.0:
+        raise SystemExit(f"chamfer {chamfer} mm too large for a D{d_hole:g} hole in this block")
     blk = (cq.Workplane("XY").box(p.block_size, p.block_size, height, centered=(True, True, False))
            .edges("|Z").fillet(3.0))
     blk = blk.faces(">Z").workplane().hole(d_hole, p.hole_depth)
-    # chamfer the mouth: the only circular edge on the top face at this point
-    blk = blk.faces(">Z").edges("%CIRCLE").chamfer(p.hole_chamfer)
+    # chamfer the mouth only. The top face also has the four R3 corner-fillet arcs, which are
+    # circles too: selecting "%CIRCLE" alone chamfered them as well, and a chamfer larger than the
+    # fillet radius leaves a degenerate solid on which the next booleans run out of memory.
+    mouth = [e for e in blk.faces(">Z").edges("%CIRCLE").vals() if abs(e.radius() - d_hole / 2) < 1e-3]
+    assert len(mouth) == 1, f"expected one mouth edge, found {len(mouth)}"
+    blk = blk.newObject(mouth).chamfer(chamfer)
     blk = blk.faces("<Z").workplane().hole(p.vent_d)              # through the floor
     half = p.m3_pitch / 2
     pts = [(sx * half, sy * half) for sx in (-1, 1) for sy in (-1, 1)]
     blk = (blk.faces(">Z").workplane(origin=(0, 0, height)).pushPoints(pts)
            .cboreHole(p.m3_clear, p.m3_cbore_d, p.m3_cbore_depth))
-    label = f"D{d_hole:.1f}"
+    label = f"D{d_hole:.1f}" + ("" if chamfer == p.hole_chamfer else f" C{chamfer:g}")
     try:
         blk = (blk.faces("<Y").workplane(centerOption="CenterOfBoundBox")
                .text(label, 7.0, -0.6, combine="cut", halign="center", valign="center"))
@@ -359,6 +375,8 @@ def main():
     export(make_peg(p), "peg_d20")
     for c in p.clearances:
         export(make_hole_block(p, c), f"hole_D{p.peg_d + c:.1f}_c{c:g}".replace(".", "p"))
+    c, ch = p.easy_clearance, p.easy_chamfer
+    export(make_hole_block(p, c, ch), f"hole_D{p.peg_d + c:.1f}_c{c:g}_ch{ch:g}".replace(".", "p"))
     export(make_lower_plate(p), "base_lower_plate")
     export(make_upper_plate(p).rotate((0, 0, 0), (1, 0, 0), 180), "base_upper_plate")
     export(make_riser(p).translate((0, 0, p.riser_h)), f"robot_riser_{p.riser_h:.0f}mm")

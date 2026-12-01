@@ -56,3 +56,17 @@ def test_no_data_at_start_aborts(cfg, tmp_path):
     finally:
         rig.close()
     assert r["result"].startswith("abort_sensor_stale") and r["decisions"] == 0
+
+
+def test_abort_reason_order(cfg):
+    """Stale data beats everything (a dead sensor reads as nan, never 0 N), then force, load,
+    temperature. Negative servo load counts too."""
+    from real.run_trial import abort_reason
+    ok = {"load_frac": np.zeros(5), "temperature_c": np.full(5, 30.0)}
+    bad = {"load_frac": np.full(5, 0.9), "temperature_c": np.full(5, 70.0)}
+    assert abort_reason(cfg, np.nan, bad) == "abort_sensor_stale"
+    assert abort_reason(cfg, cfg.fz_abort_n + 0.1, bad) == "abort_force"
+    assert abort_reason(cfg, 1.0, bad) == "abort_load"
+    assert abort_reason(cfg, 1.0, {**ok, "load_frac": np.array([0, -0.7, 0, 0, 0])}) == "abort_load"
+    assert abort_reason(cfg, 1.0, {**ok, "temperature_c": np.full(5, 61.0)}) == "abort_temperature"
+    assert abort_reason(cfg, cfg.fz_abort_n, ok) is None

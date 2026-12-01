@@ -1,6 +1,7 @@
 """Run insertion trials on the real rig or the mock, with logging and safety aborts.
 
     python real/run_trial.py --backend mock --policy scripted --trials 5 --start-offset-mm 1.5
+    python real/run_trial.py --backend real --policy scripted --trials 5 --hole D24-easy
     python real/run_trial.py --backend real --policy scripted --trials 30 --hole D24
     python real/run_trial.py --backend real --policy dqn --model runs/p2/best_model.zip --trials 30
 
@@ -11,6 +12,10 @@ primitives (common/primitives.py, user) and into joints with IK; stream rate-lim
 commands every tick -> stop on success, timeout or abort -> lift back above the hole.
 
 Outputs runs/<stamp>_<policy>/: trial_NNN.csv (one row per tick), summary.csv, config.json.
+
+Embedding (e.g. a ROS 2 node, see the ROS notes §8.5): build_rig() + run_trial(..., on_step=cb).
+cb(q_deg, sample, info) is called once per control tick; returning True stops the trial through
+the normal exit path. Safety stays in this loop, not in the caller.
 """
 
 from __future__ import annotations
@@ -23,20 +28,18 @@ import time
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
-from common.config import Config  # noqa: E402
+from common.config import HOLE_BLOCKS, Config, hole_overrides  # noqa: E402
 from common.kinematics import JOINTS, IKError, Kinematics  # noqa: E402
 from common.observations import ACTIONS, FrameInput, ObservationBuilder  # noqa: E402
 from common.primitives import REALIGN, ControlState, Primitives  # noqa: E402
 from real.arm import Arm, SafetyError  # noqa: E402
-
-HOLES = {"D24": 24.0, "D22": 22.0, "D21": 21.0, "D20.5": 20.5}
-
 
 @dataclass
 class Rig:
@@ -78,6 +81,37 @@ def build_rig(cfg: Config, backend: str, arm_port: str, loadcell_port: str,
     return Rig(Arm(be, kin, identity), sensor, kin, world)
 
 
+def abort_reason(cfg: Config, fz: float, status: dict) -> str | None:
+    """The safety checks of every control cycle, in this order (AGENTS.md, safety invariants).
+
+    fz is nan when the newest load-cell frame is older than max_force_age_s: missing force data
+    must never read as 0 N, so it is checked first. Shared by run_trial and
+    real/measure_stiffness.py so both stop on exactly the same conditions."""
+    if not np.isfinite(fz):
+        return "abort_sensor_stale"
+    if fz > cfg.fz_abort_n:
+        return "abort_force"
+    if np.any(np.abs(status["load_frac"]) > cfg.load_abort_frac):
+        return "abort_load"
+    if np.any(status["temperature_c"] > cfg.temp_abort_c):
+        return "abort_temperature"
+    return None
+
+
+@dataclass(frozen=True)
+class StepInfo:
+    """One control tick of run_trial, for the on_step callback (the ROS notes call it `decision`)."""
+    t: float                        # s since the trial loop started
+    tick: int
+    tip_mm: np.ndarray              # FK of the measured joints, task frame
+    commanded_mm: np.ndarray        # current tip target, task frame
+    fz_n: float                     # nan when the force data is stale
+    cop_mm: tuple[float, float]     # rig frame; nan when unloaded or stale
+    action: str | None              # action name if the policy decided on this tick, else None
+    decisions: int                  # decisions so far, this one included
+    result: str | None              # None while running; the outcome on the last tick
+
+
 def lift_to(rig: Rig, xy, cfg: Config, speed=20.0):
     q = rig.kin.ik([xy[0], xy[1], cfg.approach_height_mm], rig.arm.read_q())
     rig.arm.move_to(q, speed_deg_s=speed)
@@ -85,7 +119,23 @@ def lift_to(rig: Rig, xy, cfg: Config, speed=20.0):
 
 def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
               start_offset_mm=(0.0, 0.0), mode: str = "history", verify_depth: bool = False,
-              ask=None) -> dict:
+              ask=None, on_step: Callable[[np.ndarray, object, StepInfo], bool | None] | None = None
+              ) -> dict:
+    """One trial; returns its summary row. See the module docstring for the sequence.
+
+    on_step(q_deg, sample, info), if given, is called once per control tick, after the safety
+    checks and the policy decision and before the joint command is sent:
+      q_deg   measured joints, sim-frame degrees, common.kinematics.JOINTS order (a copy);
+      sample  newest real.forcesense.ForceSample, or None (may be stale: then info.fz_n is nan);
+      info    StepInfo; info.result is set on the last call (success / abort / timeout).
+    Returning True asks to stop: result "cancelled", then the normal exit path (hold, lift
+    straight out of the hole; parking is up to the caller's `with rig.arm`). An exception in the
+    callback ends the trial the same way, as "abort_callback: ...", instead of leaving the peg
+    pressed into the hole. The callback runs inside the 20 Hz loop and counts toward
+    cycle_mean_ms, so it must only hand data over (e.g. publish), never block. It is the only
+    place a caller may get joint positions during a trial: the servo bus is not thread-safe, so
+    nothing else may read it while run_trial runs. With on_step=None nothing changes.
+    """
     ask = input if ask is None else ask
     kin, arm, sensor = rig.kin, rig.arm, rig.sensor
     lift_to(rig, start_offset_mm, cfg)
@@ -125,20 +175,12 @@ def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
         prev_tip = tip
 
         # -- safety first; stale force data first of all (a stuck sensor must not read as 0 N)
-        if not fresh:
-            result = "abort_sensor_stale"
-        elif fz > cfg.fz_abort_n:
-            result = "abort_force"
-        elif np.any(np.abs(status["load_frac"]) > cfg.load_abort_frac):
-            result = "abort_load"
-        elif np.any(status["temperature_c"] > cfg.temp_abort_c):
-            result = "abort_temperature"
-        elif -tip[2] >= cfg.target_depth_mm - cfg.success_depth_tol_mm:
-            result = "success"
-        elif t > cfg.trial_timeout_s:
-            result = "timeout"
-        else:
-            result = None
+        result = abort_reason(cfg, fz, status)
+        if result is None:
+            if -tip[2] >= cfg.target_depth_mm - cfg.success_depth_tol_mm:
+                result = "success"
+            elif t > cfg.trial_timeout_s:
+                result = "timeout"
 
         # CoP for REALIGN: only frames in which the peg is not sliding sideways (friction while
         # sliding biases the CoP by mu * h and can flip its sign; docs in common/primitives.py)
@@ -169,6 +211,16 @@ def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
                      *np.round(cop_mm, 3), *np.round(cop_static, 3),
                      *(np.round(s.forces, 4) if s is not None else [np.nan] * 4),
                      *np.round(status["load_frac"], 4), action_name, *np.round(commanded, 3)])
+        if on_step is not None:
+            info = StepInfo(round(t, 4), tick, tip.copy(), np.array(commanded, float), fz, cop_mm,
+                            action_name or None, sum(counts.values()), result)
+            try:
+                stop = on_step(q.copy(), s, info)
+            except Exception as e:             # a bug in the caller must not leave the peg pressed in
+                stop = False
+                result = result or f"abort_callback: {type(e).__name__}: {e}"
+            if stop and result is None:
+                result = "cancelled"
         if result is not None:
             break
         try:
@@ -220,7 +272,8 @@ def main(argv=None):
     ap.add_argument("--model", help="SB3 DQN checkpoint for --policy dqn")
     ap.add_argument("--mode", choices=["history", "current"], default="history")
     ap.add_argument("--trials", type=int, default=1)
-    ap.add_argument("--hole", choices=sorted(HOLES), default="D24")
+    ap.add_argument("--hole", choices=list(HOLE_BLOCKS), default="D24",
+                    help="hole block on the rig; D24-easy (6 mm chamfer) for the first runs")
     ap.add_argument("--start-offset-mm", type=float, default=0.0,
                     help="random lateral start offset of this radius (mm), like the perturbed starts")
     ap.add_argument("--hole-error-mm", default="0,0", help="mock only: true hole minus nominal (mm)")
@@ -234,7 +287,7 @@ def main(argv=None):
     ap.add_argument("--out", default=str(ROOT / "runs"))
     args = ap.parse_args(argv)
 
-    cfg = Config.load(overrides={"hole_diameter_mm": HOLES[args.hole]})
+    cfg = Config.load(overrides=hole_overrides(args.hole))
     if args.policy == "dqn":
         from common.policies import DQNPolicy
         policy = DQNPolicy(args.model)

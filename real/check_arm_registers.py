@@ -4,7 +4,8 @@
     python real/check_arm_registers.py --port /dev/so101_arm
 
 Prints, 5 times a second, for each arm joint: position (deg, LeRobot-normalised), the raw
-Present_Load register, its decoded value (real/arm.decode_load) and Present_Temperature.
+Present_Load register, its decoded value (real/arm.decode_load) and Present_Temperature; at the
+end of the line the lowest Present_Voltage of the six servos (supply check, TROUBLESHOOTING.md §4).
 
 What to do: with torque ON, push one joint by hand in one direction, then the other.
   - The decoded load must change sign with the push direction and stay within +-1000.
@@ -34,6 +35,7 @@ def main():
     bus = be.robot.bus
     input("机械臂放在安全的姿势，扶好。按回车开力矩：")
     be.set_torque(True)
+    has_voltage = True
     try:
         while True:
             pos = bus.sync_read("Present_Position", list(JOINTS))
@@ -41,6 +43,13 @@ def main():
             temp = bus.sync_read("Present_Temperature", list(JOINTS), normalize=False)
             line = "  ".join(f"{j[:8]:>8s} {pos[j]:7.1f}° raw{int(load[j]):5d} dec{decode_load(load[j]):5d} {int(temp[j]):3d}C"
                              for j in JOINTS)
+            if has_voltage:
+                try:                                   # 0.1 V units; register name as in LeRobot's table
+                    volt = bus.sync_read("Present_Voltage", list(JOINTS), normalize=False)
+                    line += f"  supply min {min(volt.values()) / 10:.1f} V"
+                except Exception as e:                 # name differs in this LeRobot version
+                    has_voltage = False
+                    print(f"(Present_Voltage not readable: {type(e).__name__}: {e})")
             print(line, flush=True)
             time.sleep(0.2)
     except KeyboardInterrupt:

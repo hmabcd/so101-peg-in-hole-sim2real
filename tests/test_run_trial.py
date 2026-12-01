@@ -190,3 +190,47 @@ def test_real_backend_requires_calibrated_joint_map(cfg, tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="stop_after_check"):
         rt.main(["--backend", "real", "--allow-uncalibrated", "--out", str(tmp_path)])
     assert forwarded["allow_uncalibrated"] is True
+
+
+# ----------------------------------------------------------------------------- on_step (ROS hook)
+
+def test_on_step_sees_every_tick(cfg, tmp_path):
+    """One call per control tick, in order, with the data the CSV row has; the last call carries
+    the outcome. Passing a callback must not change the trial itself."""
+    calls = []
+    r = _run(cfg, tmp_path, (0.5, -0.5), on_step=lambda q, s, info: calls.append((q, s, info)))
+    assert r["result"] == "success"
+    rows = list(csv.DictReader(open(tmp_path / "t.csv")))
+    assert len(calls) == len(rows)
+    infos = [c[2] for c in calls]
+    assert [i.tick for i in infos] == list(range(len(rows)))
+    assert all(i.result is None for i in infos[:-1]) and infos[-1].result == "success"
+    assert [i.action or "" for i in infos] == [row["action"] for row in rows]
+    assert infos[-1].decisions == r["decisions"]
+    q, sample, info = calls[-1]
+    assert q.shape == (5,) and sample is not None and np.isfinite(info.fz_n)
+    assert np.allclose(info.tip_mm, [float(rows[-1][k]) for k in ("tip_x", "tip_y", "tip_z")], atol=1e-3)
+
+
+def test_on_step_true_cancels_and_lifts_out(cfg, tmp_path):
+    """Returning True mid-insertion takes the normal exit path: the peg leaves the bore."""
+    rig = build_rig(cfg, "mock", "", "")
+    try:
+        rig.sensor.start()
+        with rig.arm:
+            r = run_trial(rig, AlwaysContinue(), FakePrimitives(cfg), cfg, tmp_path / "t.csv", (0.5, -0.5),
+                          on_step=lambda q, s, info: info.tip_mm[2] < -5.0)
+            z_after = rig.arm.tip_mm()[2]
+    finally:
+        rig.close()
+    assert r["result"] == "cancelled" and -cfg.target_depth_mm < -r["fk_depth_mm"] < -5.0
+    assert abs(z_after - cfg.approach_height_mm) < 1.0
+
+
+def test_on_step_exception_ends_trial_cleanly(cfg, tmp_path):
+    def broken(q, s, info):
+        if info.tick == 3:
+            raise ValueError("publisher broke")
+    r = _run(cfg, tmp_path, (0.5, -0.5), on_step=broken)
+    assert r["result"] == "abort_callback: ValueError: publisher broke"
+    assert len(list(csv.DictReader(open(tmp_path / "t.csv")))) == 4

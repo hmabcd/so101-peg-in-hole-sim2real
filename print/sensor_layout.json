@@ -17,6 +17,8 @@
       0.5
     ],
     "hole_chamfer": 1.5,
+    "easy_clearance": 4.0,
+    "easy_chamfer": 6.0,
     "hole_depth": 30.0,
     "block_size": 56.0,
     "block_floor": 5.0,

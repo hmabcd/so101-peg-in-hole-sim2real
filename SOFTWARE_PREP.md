@@ -132,9 +132,11 @@ setup/                     # udev 规则、环境安装说明
 - 按 `print/baseboard_template_A3.pdf`（A3，100% 打印）在公共底板上钻孔，装上垫高块、机械臂和孔座。
 - 手动慢慢把轴尖移到孔口中心，记下这时的位置，算出孔在机械臂坐标系里的实际位置（理论值是 (180, 0) mm）。
 
-**第 8 步：脚本插入**
-- 先用大倒角孔或 D24，低速，开着 Fz 超限中止。跑通"接近 → 插入 → 判断成功 → 退出"，记下日志。
-- ✅ 检查点：脚本在最简单的孔上能稳定插进去。
+**第 8 步：接触刚度，然后脚本插入**
+1. 装大倒角孔座（`hole_D24p0_c4_ch6`），`python real/measure_stiffness.py --backend real --hole D24-easy`：轴在孔旁边的顶面上慢慢压到 4 N 再松开，重复 3 次，拟合每毫米多少牛，写进 `config/default.json`（mock 也改用这个值）。看它打印的 z0（顶面实测高度，应接近 0，否则回第 7 步）和"一次 CONTINUE 加多少牛"。
+2. `python real/run_trial.py --backend real --policy scripted --hole D24-easy --trials 5`，低速，开着 Fz 超限中止。跑通"接近 → 插入 → 判断成功 → 退出"，记下日志。
+3. 换 D24 座，`--hole D24`。
+- ✅ 检查点：脚本在大倒角孔上稳定插进去，再在 D24 上插进去。
 
 **第 9 步：系统辨识，调整仿真**
 - 用第 5–8 步记下的力和位置曲线，调仿真里的摩擦、刚度、噪声和延迟，让仿真曲线接近真机；需要的话重新训练。
@@ -183,3 +185,4 @@ setup/                     # udev 规则、环境安装说明
 | F 训练环境 | 只有接口（动作、观测空间和真机一致）和实现计划 |
 | G 环境配置 | 完成：`setup/README.md`、`setup/99-sim2real.rules`、`requirements-real.txt` |
 | 审查修改 | `REVIEW_FIXES.md` 已处理，处理记录在该文件最后：力传感中断中止、关力矩前先停靠（机械臂 −y 侧约 35 cm 要留空）、压力中心的侧向力偏差（REALIGN 只用静止时压力中心的方向）、负载寄存器符号、`move_to` 到位判断、深度核对和周期时间。39 个测试通过 |
+| 出发前（2026-12-01） | 大倒角孔座 `D24-easy`（Ø24、6 mm 倒角，`common/config.HOLE_BLOCKS`，`--hole` 同时设孔径和倒角）；接触刚度脚本 `real/measure_stiffness.py`（结果写回 `contact_stiffness_n_per_mm`，mock 用它）；`run_trial` 的 `on_step` 回调（给 ROS 节点）；故障排查 `TROUBLESHOOTING.md`；内存看门狗 `tools/memcap.sh`；mock 基线 `docs/baseline_mock.md`（`tools/mock_baseline.py`）。顺带修了两个问题：孔口倒角原来也倒了孔座顶面四个圆角；mock 舵机的设定值只在读关节时才前进，力最多滞后一个周期。51 个测试通过 |

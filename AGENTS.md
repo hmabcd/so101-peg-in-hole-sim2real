@@ -1,6 +1,7 @@
 # AGENTS.md — handoff for AI coding assistants
 
-Read this first, then the docs it points to. Last updated 2026-11-30 (commit after `487c342`).
+Read this first, then the docs it points to. Last updated 2026-12-01 (pre-departure work: easy hole,
+stiffness script, `on_step`, troubleshooting, mock baseline).
 
 ## Working with this user
 
@@ -14,8 +15,11 @@ Read this first, then the docs it points to. Last updated 2026-11-30 (commit aft
 - Ask before anything outward-facing or hard to undo (purchases, making the repo public, deleting
   data, force-pushing). The repo is **private**; `HANDOFF_peg_in_hole_sim2real.md` contains personal
   details — redact before it ever becomes public.
-- Run `python -m pytest` before every commit (all must pass, ~100 s). Commit messages: imperative
+- Run `python -m pytest` before every commit (all must pass, ~2.5 min). Commit messages: imperative
   summary line + bullet body. Push to `origin main` (see Git below).
+- Wrap heavy or long commands in the memory watchdog `tools/memcap.sh` (default cap 6 GB, e.g.
+  `tools/memcap.sh python print/src/make_parts.py`). A runaway CadQuery boolean once took all 30 GB
+  and froze the desktop.
 
 ## What the project is
 
@@ -27,9 +31,12 @@ printed hole blocks (Ø24 / 22 / 21 / 20.5) mounted on a base with **4 × 1 kg l
 actions; motion, sensing and safety are engineered code shared by sim and real.
 
 Status: P0 (printed parts), P1 (feasibility), real-rig software A–G, primitives, scripted
-baseline, analytic IK, code-review fixes — **done, tested on mocks only**. Not done: P2 training
-environment physics (`sim/env_insert.py` is an interface + plan), RL training with the new
-observation, everything on hardware (arrives mid/late December 2026).
+baseline, analytic IK, code-review fixes, bring-up helpers (easy hole block, contact-stiffness
+script, `run_trial` `on_step` hook for ROS, troubleshooting guide) — **done, tested on mocks only**.
+Mock baseline before departure: `docs/baseline_mock.md`. Not done: final load-cell dimensions in
+`print/` (user to supply), P2 training environment physics (`sim/env_insert.py` is an interface +
+plan), RL training with the new observation, ROS 2 shell, everything on hardware (arrives mid/late
+December 2026).
 
 ## Repository map
 
@@ -39,15 +46,18 @@ observation, everything on hardware (arrives mid/late December 2026).
 | `SOFTWARE_PREP.md` | Software plan, hardware bring-up steps 0–10 (§3), **decisions (§5)**, progress (§6) |
 | `REVIEW_FIXES.md` | Code review of `ea4420f` + how each item was handled |
 | `OPERATIONS.md` | Operator checklist: ordering, laptop/accounts, bring-up, running trials, code hygiene |
+| `TROUBLESHOOTING.md` | Bring-up troubleshooting (servo IDs, calibration, HX711 noise, power, serial ports), symptom → check → fix, Chinese |
 | `docs/feasibility.md` | P1: why the 80 mm riser, reach map, torques, backlash |
+| `docs/baseline_mock.md` | Scripted baseline on the mock per hole block / hole error, recorded 2026-12-01 |
 | `print/` | CadQuery sources (`src/make_parts.py`), STL/STEP, print list, A3 drilling template |
 | `firmware/loadcell_esp32/` | ESP32-S3 firmware (PlatformIO, Arduino): 4 × HX711, framed protocol, NVS calibration |
-| `real/` | `loadcell_protocol.py`, `forcesense.py` (+ `MockLoadCellDevice`), `arm.py` (LeRobot + `MujocoBackend` mock, parking), `mock_world.py` (contact mock), `run_trial.py` (experiment harness), `check_arm_registers.py` |
+| `real/` | `loadcell_protocol.py`, `forcesense.py` (+ `MockLoadCellDevice`), `arm.py` (LeRobot + `MujocoBackend` mock, parking), `mock_world.py` (contact mock), `run_trial.py` (experiment harness, `abort_reason`, `on_step`), `measure_stiffness.py` (contact stiffness → config), `check_arm_registers.py` (load sign, temperature, supply voltage) |
 | `common/` | `config.py` (all parameters), `kinematics.py` (numeric + analytic IK), `observations.py`, `primitives.py`, `policies.py` |
 | `sim/` | `feasibility/so101_feasibility.py` (P1), `env_insert.py` (P2 skeleton), `view_setup.py` (3-D viewer) |
 | `setup/` | `README.md` (envs, udev, LeRobot setup), `99-sim2real.rules` |
 | `config/` | `default.json` (hole in use, hole offset), `joint_map.json` (to fill on hardware) |
-| `tests/` | 41 tests, no hardware needed |
+| `tests/` | 51 tests, no hardware needed |
+| `tools/memcap.sh` | Memory watchdog (systemd user scope with MemoryMax) |
 | `third_party/SO-ARM100` | Official repo as submodule @ `141aea7` (sparse checkout locally) |
 
 Outside the repo: `../interview/` (interview Q&A PDF + Typst source), `../final_submission/` (ME5418).
@@ -62,6 +72,8 @@ Outside the repo: `../interview/` (interview Q&A PDF + Typst source), `../final_
 ```bash
 python -m pytest                                   # all tests (~100 s)
 MUJOCO_GL=egl python real/run_trial.py --backend mock --policy scripted --trials 3 --hole-error-mm=1.5,-1
+MUJOCO_GL=egl python real/run_trial.py --backend mock --hole D24-easy --hole-error-mm=5,-3   # bring-up block
+MUJOCO_GL=egl python real/measure_stiffness.py --backend mock     # self-test; --backend real writes config
 cd firmware/loadcell_esp32 && pio run              # build; `pio run -t upload` to flash (board's "USB" port)
 python print/src/make_parts.py                     # regenerate printed parts (+ clearance check)
 python print/src/make_baseboard_template.py        # A3 drilling template
@@ -71,6 +83,10 @@ python sim/view_setup.py                           # MuJoCo viewer window (space
 
 Pitfalls: import **matplotlib before cadquery** (OCP ships an old libexpat); headless MuJoCo needs
 `MUJOCO_GL=egl`; the viewer uses `PYGLFW_LIBRARY_VARIANT=x11` (set in the script) on Wayland.
+In CadQuery, `faces(">Z").edges("%CIRCLE")` on a filleted block also picks the fillet arcs — select
+edges by radius (see `make_hole_block`); a chamfer bigger than a fillet radius makes a degenerate
+solid and the next boolean eats all RAM. `make_parts.py` rewrites every STEP; revert the ones whose
+diff is only the header timestamp.
 The firmware streams binary frames — don't use a serial monitor; use `ForceSensor.info()`.
 
 ## Frames and units
@@ -98,6 +114,15 @@ The firmware streams binary frames — don't use a serial monitor; use `ForceSen
   so there is no CoP to read).
 - HX711 at **80 Hz** (RATE pin high). Single-cell calibration (`CAL`) **before** fitting the upper plate.
 - Analytic IK: wrist_roll is an input; wrist_flex = 90° − lift − elbow.
+- Hole blocks live in `common.config.HOLE_BLOCKS` (bore Ø, mouth chamfer); `--hole` sets **both** in
+  the config. The chamfer is control-relevant (in-bore test `z < -chamfer` in `Primitives` and
+  `ScriptedPolicy`). `tests/test_hole_blocks.py` measures both on the STLs. **`D24-easy`** (D24 bore,
+  6 mm chamfer, captures up to 8 mm off-axis) is the first block on hardware.
+- Mock contact stiffness = `contact_stiffness_n_per_mm` (2.0 = guess) until
+  `real/measure_stiffness.py --backend real` writes the measured value (+ details in `extra`).
+- `run_trial(on_step=cb)`: `cb(q_deg, sample, StepInfo)` once per tick; `True` → `"cancelled"` through
+  the normal exit; exception → `"abort_callback: ..."`; `None` → behaviour unchanged. Safety checks
+  stay in `run_trial` (`abort_reason`, shared with the stiffness script), never in the ROS layer.
 
 ## Safety invariants — keep them, with tests
 
@@ -118,11 +143,14 @@ dimensions in `print/src/make_parts.py` are placeholders until the user buys the
 
 ## Next work (in order)
 
-1. Before ordering (2026-12-05): load-cell drawing → `make_parts.py --set ...` → re-export STLs.
+1. Before ordering (2026-12-05): load-cell drawing (user supplies link/drawing) → `make_parts.py
+   --set ...` → re-export STLs (clearance check must print OK) → `python -m pytest`.
 2. P2: contact physics in `sim/env_insert.py` following its docstring plan (sensor site in the
    load-cell plane, actuator limit ±1.35 N·m, ±0.5° backlash, per-cell 80 Hz sampling,
    domain randomisation), then SB3 Double DQN with demonstrations from `ScriptedPolicy`.
-3. Hardware bring-up per `SOFTWARE_PREP.md` §3; record measured values back into config.
+3. Hardware bring-up per `SOFTWARE_PREP.md` §3 (step 8 now starts with `measure_stiffness.py` and
+   `--hole D24-easy`); record measured values back into config. ROS 2 shell (`rig_node`) around
+   `build_rig` + `run_trial(on_step=...)`, per the user's ROS notes §8.5.
 4. ≥ 30 trials each for scripted and RL (D24 → D22 → D21), failure taxonomy, sim-vs-real report.
 
 ## Git

@@ -32,7 +32,7 @@ from common.config import Config
 
 
 class MockWorld:
-    def __init__(self, cfg: Config, tip_fn, hole_error_mm=(0.0, 0.0), stiffness_n_per_mm: float = 2.0,
+    def __init__(self, cfg: Config, tip_fn, hole_error_mm=(0.0, 0.0), stiffness_n_per_mm: float | None = None,
                  mu: float | None = None, clock=time.monotonic):
         """tip_fn() -> the servo setpoint's peg tip in the nominal task frame (mm).
         hole_error_mm: where the hole really is, relative to where the controller thinks it is
@@ -40,7 +40,8 @@ class MockWorld:
         self.cfg = cfg
         self.tip_fn = tip_fn
         self.err = np.array(hole_error_mm, float)
-        self.k = stiffness_n_per_mm
+        # measured on the real arm by real/measure_stiffness.py (config), unless a test overrides it
+        self.k = cfg.contact_stiffness_n_per_mm if stiffness_n_per_mm is None else stiffness_n_per_mm
         self.mu = cfg.mock_friction_mu if mu is None else mu
         self.clock = clock
         self.block_half_mm = 28.0                         # hole block is 56 x 56 mm (print/src/make_parts.py)

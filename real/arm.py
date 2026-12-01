@@ -178,8 +178,11 @@ class MujocoBackend:
         return self._q_actual.copy()
 
     def tip_task_mm(self) -> np.ndarray:
-        """For MockWorld (its own thread): FK of the servo setpoint."""
+        """For MockWorld (its own thread): FK of the servo setpoint. Advances the setpoint first:
+        a real servo moves whether or not anyone reads it, so the force must not lag behind a
+        command just because the arm has not been polled since."""
         with self.lock:
+            self._update()
             q = self.q.copy()
         return self._kin_world.fk(q)
 

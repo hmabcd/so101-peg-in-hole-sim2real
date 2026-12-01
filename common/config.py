@@ -20,6 +20,27 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 DEFAULT_JSON = ROOT / "config" / "default.json"
 
+# Printed hole blocks (print/src/make_parts.py): name -> (bore diameter, 45 deg mouth chamfer), mm.
+# tests/test_hole_blocks.py measures both numbers on the exported STLs, so this table and the
+# printed parts cannot drift apart. The chamfer matters to the controller, not only to the
+# mock: ScriptedPolicy and Primitives treat the tip as "in the bore" below z = -chamfer.
+# "D24-easy" is the bring-up block (the D24 bore with a 6 mm chamfer): it guides the peg in from
+# up to R + chamfer - r_peg = 8 mm off the axis, instead of 3.5 mm. Run the whole pipeline on it
+# first, while the hole position and joint map are still rough, then the four real tasks.
+HOLE_BLOCKS: dict[str, tuple[float, float]] = {
+    "D24-easy": (24.0, 6.0),
+    "D24": (24.0, 1.5),
+    "D22": (22.0, 1.5),
+    "D21": (21.0, 1.5),
+    "D20.5": (20.5, 1.5),
+}
+
+
+def hole_overrides(name: str) -> dict:
+    """Config overrides for the hole block `name` (a key of HOLE_BLOCKS)."""
+    d, chamfer = HOLE_BLOCKS[name]
+    return {"hole_diameter_mm": d, "hole_chamfer_mm": chamfer}
+
 
 @dataclass
 class Config:
@@ -27,9 +48,9 @@ class Config:
     riser_mm: float = 80.0
     hole_xy_mm: tuple[float, float] = (180.0, 0.0)
     hole_offset_mm: tuple[float, float, float] = (0.0, 0.0, 0.0)
-    hole_diameter_mm: float = 24.0          # the hole block in use (D24 first)
+    hole_diameter_mm: float = 24.0          # the hole block in use; set both from HOLE_BLOCKS
     peg_diameter_mm: float = 20.0
-    hole_chamfer_mm: float = 1.5
+    hole_chamfer_mm: float = 1.5            # 45 deg chamfer depth of that block
     hole_depth_mm: float = 30.0
 
     # timing
@@ -61,6 +82,10 @@ class Config:
     static_speed_mm_s: float = 0.5          # lateral tip speed below this counts as not sliding
     force_lever_mm: float = 44.0            # load-cell plane (cell_top 21.7) to hole mouth (65.7); check in step 6
     mock_friction_mu: float = 0.4           # mock only: PLA on PLA while sliding
+    # Fz per mm of command below a blocked surface (servo loop + structure in series). Used by the
+    # mock contact (real/mock_world.py). 2.0 is a guess until real/measure_stiffness.py has run on
+    # the real arm and written the measured value into config/default.json.
+    contact_stiffness_n_per_mm: float = 2.0
     fz_abort_n: float = 6.0                 # SOFTWARE_PREP.md §5
     load_abort_frac: float = 0.6            # servo Present_Load as a fraction of max torque
     temp_abort_c: float = 60.0
