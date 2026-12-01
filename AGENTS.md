@@ -47,7 +47,7 @@ observation, everything on hardware (arrives mid/late December 2026).
 | `sim/` | `feasibility/so101_feasibility.py` (P1), `env_insert.py` (P2 skeleton), `view_setup.py` (3-D viewer) |
 | `setup/` | `README.md` (envs, udev, LeRobot setup), `99-sim2real.rules` |
 | `config/` | `default.json` (hole in use, hole offset), `joint_map.json` (to fill on hardware) |
-| `tests/` | 39 tests, no hardware needed |
+| `tests/` | 41 tests, no hardware needed |
 | `third_party/SO-ARM100` | Official repo as submodule @ `141aea7` (sparse checkout locally) |
 
 Outside the repo: `../interview/` (interview Q&A PDF + Typst source), `../final_submission/` (ME5418).

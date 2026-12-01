@@ -18,7 +18,7 @@ ME5418 项目（History-Conditioned Robotic Assembly Recovery）的真机延续�
 | `real/run_trial.py` | E：实验脚本：20 Hz 循环、4 Hz 决策、6 N 中止、每次试验一份 CSV | 完成，mock 上端到端测试通过 |
 | `sim/env_insert.py` | F：P2 训练环境 | 只有接口和实现计划 |
 | `setup/`、`config/` | G：`lerobot` 环境、udev 规则、串口权限；默认配置和关节映射表 | 完成 |
-| `tests/` | 不需要硬件的测试：`python -m pytest`（约 100 s） | 39 个全部通过 |
+| `tests/` | 不需要硬件的测试：`python -m pytest`（约 100 s） | 41 个全部通过 |
 | `third_party/SO-ARM100/` | 官方仓库的稀疏克隆（commit `141aea7`），只取了 SO-101 的仿真模型和 STL | |
 
 ## 克隆
