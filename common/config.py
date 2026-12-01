@@ -38,7 +38,7 @@ class Config:
     history_s: float = 0.5                  # history window -> 11 frames at 20 Hz
     trial_timeout_s: float = 20.0
 
-    # primitives (implemented by the user in common/primitives.py)
+    # primitives (common/primitives.py)
     approach_height_mm: float = 20.0        # start of the stroke above the mouth
     target_depth_mm: float = 25.0
     continue_step_mm: float = 1.0           # per decision

@@ -50,12 +50,19 @@ class Rig:
 
 
 def build_rig(cfg: Config, backend: str, arm_port: str, loadcell_port: str,
-              hole_error_mm=(0.0, 0.0)) -> Rig:
+              hole_error_mm=(0.0, 0.0), allow_uncalibrated: bool = False) -> Rig:
     from real.forcesense import ForceSensor
     kin = Kinematics(cfg)
     if backend == "real":
-        from real.arm import LeRobotBackend
-        return Rig(Arm(LeRobotBackend(arm_port), kin), ForceSensor.open(loadcell_port), kin)
+        from real.arm import JointMap, LeRobotBackend
+        jmap = JointMap.load()
+        if not jmap.calibrated and not allow_uncalibrated:
+            raise RuntimeError(
+                "config/joint_map.json 的 calibrated 仍为 false：请先完成 SOFTWARE_PREP.md 第三部分第 4 步"
+                "（核对关节正负号和零点偏置，再将 calibrated 改为 true）。"
+                "仅在执行第 4 步核对映射时使用 --allow-uncalibrated。"
+            )
+        return Rig(Arm(LeRobotBackend(arm_port), kin, jmap), ForceSensor.open(loadcell_port), kin)
     from real.arm import JointMap, MujocoBackend
     from real.forcesense import MockLoadCellDevice
     from real.mock_world import MockWorld
@@ -78,7 +85,8 @@ def lift_to(rig: Rig, xy, cfg: Config, speed=20.0):
 
 def run_trial(rig: Rig, policy, prim: Primitives, cfg: Config, log_path: Path,
               start_offset_mm=(0.0, 0.0), mode: str = "history", verify_depth: bool = False,
-              ask=input) -> dict:
+              ask=None) -> dict:
+    ask = input if ask is None else ask
     kin, arm, sensor = rig.kin, rig.arm, rig.sensor
     lift_to(rig, start_offset_mm, cfg)
     sensor.tare()
@@ -221,6 +229,8 @@ def main(argv=None):
     ap.add_argument("--seed", type=int, default=0)
     ap.add_argument("--verify-depth", type=int, default=0, metavar="N",
                     help="for the first N successes, pause and ask for the caliper-measured depth")
+    ap.add_argument("--allow-uncalibrated", action="store_true",
+                    help="allow --backend real when config/joint_map.json has calibrated=false (step 4 only)")
     ap.add_argument("--out", default=str(ROOT / "runs"))
     args = ap.parse_args(argv)
 
@@ -238,8 +248,10 @@ def main(argv=None):
 
     rng = np.random.default_rng(args.seed)
     err = tuple(float(v) for v in args.hole_error_mm.split(","))
-    rig = build_rig(cfg, args.backend, args.arm_port, args.loadcell_port, err)
+    rig = build_rig(cfg, args.backend, args.arm_port, args.loadcell_port, err,
+                    allow_uncalibrated=args.allow_uncalibrated)
     summary = []
+    verified = 0
     try:
         rig.sensor.start()
         with rig.arm:
@@ -247,7 +259,9 @@ def main(argv=None):
                 ang, rad = rng.uniform(0, 2 * np.pi), args.start_offset_mm * np.sqrt(rng.uniform())
                 offset = (rad * np.cos(ang), rad * np.sin(ang))
                 r = run_trial(rig, policy, prim, cfg, out / f"trial_{i:03d}.csv", offset, args.mode,
-                              verify_depth=i < args.verify_depth)
+                              verify_depth=verified < args.verify_depth)
+                if r["result"].startswith("success") and verified < args.verify_depth:
+                    verified += 1
                 r = dict(trial=i, start_x=round(offset[0], 2), start_y=round(offset[1], 2), **r)
                 summary.append(r)
                 print(r, flush=True)

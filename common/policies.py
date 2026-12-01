@@ -1,7 +1,7 @@
 """Decision makers: obs (+ info) -> action index (common/observations.ACTIONS).
 
-ScriptedPolicy is the USER's part (SOFTWARE_PREP.md §5): the conventional baseline the RL
-policy is compared against, as in the ME5418 project. DQNPolicy loads a policy trained in P2.
+ScriptedPolicy is the conventional rule-based baseline the RL policy is compared against,
+as in the ME5418 project. DQNPolicy loads a policy trained in P2.
 """
 
 from __future__ import annotations

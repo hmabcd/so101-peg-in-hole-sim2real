@@ -111,7 +111,7 @@ setup/                     # udev 规则、环境安装说明
 - ✅ 检查点：读回的关节角会随手动转动连续变化，没有跳变。
 
 **第 4 步：核对关节角映射（真机和仿真对齐）**
-- 很慢地把机械臂移到 `docs/feasibility_results.json` 里的 `q_approach_deg` 姿态，和仿真渲染图对比。哪个关节方向反了、零点偏了，就改 `real/arm.py` 里的映射表。
+- 很慢地把机械臂移到 `docs/feasibility_results.json` 里的 `q_approach_deg` 姿态，和仿真渲染图对比。哪个关节方向反了、零点偏了，就改 `config/joint_map.json` 里的映射表（核对完把 `calibrated` 设为 `true`）。
 - ✅ 检查点：5 个关节在几个不同姿态下都和仿真一致，误差在几度以内。
 
 **第 5 步：测重复定位精度和回差**
@@ -169,7 +169,7 @@ setup/                     # udev 规则、环境安装说明
 对上文的更正：
 
 - **LeRobot**：固定用 0.7.0（要求 Python ≥ 3.12），单独建 `lerobot` conda 环境，不装进 `sim2real`。0.7.0 里 `SO101Follower` 是 `SOFollower` 的别名，`use_degrees` 默认为 True，读数直接是角度（夹爪是 0–100），所以 C 的映射表只需要正负号和零点。`max_relative_target` 可以直接限制每一步的最大变化。
-- **时间**：11/30–12/2 先做 A、B、C、G 和 F 的骨架，以及用户那几部分的接口和测试；D、E 的实现由用户写。
+- **时间**：11/30 已完成 A–G（原定由用户写的 D、E 和解析逆解也已由 Claude 实现）以及 F 的骨架。
 
 ## 六、进度（2026-11-30）
 

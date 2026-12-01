@@ -111,3 +111,82 @@ def test_realign_converges_without_swinging(tmp_path):
         assert moving, err
         towards = np.array(err) / np.linalg.norm(err)
         assert all(s @ towards > 0.5 * np.linalg.norm(s) for s in moving), (err, moving)
+
+
+def test_verify_depth_counts_only_successes(cfg, tmp_path, monkeypatch):
+    """--verify-depth N must count successes, not trial indices: an earlier failed trial must not
+    consume a verification slot for a later success."""
+    import builtins
+    import common.policies as pol_mod
+    import real.run_trial as rt
+
+    offsets = [(5.0, 0.0), (0.5, -0.5), (0.5, -0.5)]     # fail (top face), succeed, succeed
+    real_run_trial = rt.run_trial
+    asked = []
+
+    def _wrapped(rig, policy, prim, cfg_, log_path, start_offset_mm=(0.0, 0.0), *a, **kw):
+        return real_run_trial(rig, policy, prim, cfg_, log_path, offsets.pop(0), *a, **kw)
+
+    monkeypatch.setattr(Config, "load", classmethod(lambda cls, **kw: cfg))
+    monkeypatch.setattr(pol_mod, "ScriptedPolicy", lambda _c: AlwaysContinue())
+    monkeypatch.setattr(rt, "run_trial", _wrapped)
+    monkeypatch.setattr(builtins, "input", lambda prompt: asked.append(prompt) or "24.5")
+
+    summary = rt.main(["--backend", "mock", "--policy", "scripted", "--trials", "3",
+                       "--verify-depth", "1", "--out", str(tmp_path)])
+    assert [r["result"] for r in summary] == ["abort_force", "success", "success"]
+    assert summary[0]["measured_depth_mm"] is None
+    assert summary[1]["measured_depth_mm"] == 24.5
+    assert summary[2]["measured_depth_mm"] is None
+    assert len(asked) == 1
+
+
+def test_real_backend_requires_calibrated_joint_map(cfg, tmp_path, monkeypatch):
+    """Real backend refuses to run while config/joint_map.json has calibrated=false unless
+    --allow-uncalibrated is passed; mock backend is unaffected."""
+    import real.arm as arm_mod
+    import real.forcesense as fs_mod
+    import real.run_trial as rt
+
+    uncal_map = arm_mod.JointMap(np.ones(5), np.zeros(5), calibrated=False)
+    monkeypatch.setattr(arm_mod.JointMap, "load", classmethod(lambda cls, path=None: uncal_map))
+
+    with pytest.raises(RuntimeError, match=r"SOFTWARE_PREP\.md.*4"):
+        build_rig(cfg, "real", "/dev/null", "/dev/null")
+    with pytest.raises(RuntimeError, match=r"--allow-uncalibrated"):
+        rt.main(["--backend", "real", "--trials", "1", "--out", str(tmp_path)])
+
+    # Mock backend works even when joint_map.json is uncalibrated
+    rig = build_rig(cfg, "mock", "", "")
+    rig.close()
+
+    # allow_uncalibrated=True or calibrated=True lets build_rig proceed
+    seen = {}
+
+    class DummyBackend:
+        def __init__(self, port):
+            seen["arm_port"] = port
+
+    monkeypatch.setattr(arm_mod, "LeRobotBackend", DummyBackend)
+    monkeypatch.setattr(fs_mod.ForceSensor, "open", classmethod(lambda cls, port: seen.setdefault("lc_port", port)))
+
+    rig_override = build_rig(cfg, "real", "/dev/arm0", "/dev/lc0", allow_uncalibrated=True)
+    assert seen == {"arm_port": "/dev/arm0", "lc_port": "/dev/lc0"}
+    assert rig_override.arm.map.calibrated is False
+
+    cal_map = arm_mod.JointMap(np.ones(5), np.zeros(5), calibrated=True)
+    monkeypatch.setattr(arm_mod.JointMap, "load", classmethod(lambda cls, path=None: cal_map))
+    rig_cal = build_rig(cfg, "real", "/dev/arm1", "/dev/lc1")
+    assert rig_cal.arm.map.calibrated is True
+
+    # CLI --allow-uncalibrated forwards the flag to build_rig
+    forwarded = {}
+
+    def _fake_build(cfg_, backend, arm_port, loadcell_port, err, allow_uncalibrated=False):
+        forwarded["allow_uncalibrated"] = allow_uncalibrated
+        raise RuntimeError("stop_after_check")
+
+    monkeypatch.setattr(rt, "build_rig", _fake_build)
+    with pytest.raises(RuntimeError, match="stop_after_check"):
+        rt.main(["--backend", "real", "--allow-uncalibrated", "--out", str(tmp_path)])
+    assert forwarded["allow_uncalibrated"] is True

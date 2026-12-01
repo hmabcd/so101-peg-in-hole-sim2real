@@ -4,7 +4,7 @@ Only the interface is fixed here; the physics is the next piece of work (SOFTWAR
 The interface is the one the real rig uses, so a policy trained here runs unchanged on
 real/run_trial.py:
   - action: Discrete(4), common.observations.ACTIONS, turned into tip targets by
-    common.primitives.Primitives (user) and into joints by common.kinematics.Kinematics;
+    common.primitives.Primitives and into joints by common.kinematics.Kinematics;
   - observation: common.observations.ObservationBuilder (20 Hz frames, 11-frame history);
   - one env step = one decision (4 Hz) = frames_per_decision (5) frames of 50 ms.
 

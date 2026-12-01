@@ -38,6 +38,7 @@ observation, everything on hardware (arrives mid/late December 2026).
 | `HANDOFF_peg_in_hole_sim2real.md` | Original plan + verification notes (§7) |
 | `SOFTWARE_PREP.md` | Software plan, hardware bring-up steps 0–10 (§3), **decisions (§5)**, progress (§6) |
 | `REVIEW_FIXES.md` | Code review of `ea4420f` + how each item was handled |
+| `OPERATIONS.md` | Operator checklist: ordering, laptop/accounts, bring-up, running trials, code hygiene |
 | `docs/feasibility.md` | P1: why the 80 mm riser, reach map, torques, backlash |
 | `print/` | CadQuery sources (`src/make_parts.py`), STL/STEP, print list, A3 drilling template |
 | `firmware/loadcell_esp32/` | ESP32-S3 firmware (PlatformIO, Arduino): 4 × HX711, framed protocol, NVS calibration |
